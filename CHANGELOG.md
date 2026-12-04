@@ -10,6 +10,14 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
+## [1.4.2] - Unreleased
+
+### Documentation
+
+- The README and the site's overview page show a 75-second demo of the server, the command line,
+  and the TypeScript library, made on a disposable project with fictional text. The recording is
+  linked by URL and is not in the published package.
+
 ## [1.4.1] - 2026-11-23
 
 Dependency floors only. No tool, command, or result changes: the lowest versions of `undici`

@@ -16,6 +16,8 @@ Overleaf account and plan you already have.
 ![An MCP client connected through an authenticated web session to an Overleaf workspace](assets/overleaf-web-mcp-workflow.webp#only-light)
 ![An MCP client connected through an authenticated web session to an Overleaf workspace](assets/overleaf-web-mcp-workflow-dark.webp#only-dark)
 
+![A 75-second demo: an assistant creates a project from a zip, syncs only the changed figures, makes a tracked edit that is refused when a co-author changed the text first and lands after a re-read, compiles, handles review, and the same tools run from the command line and from TypeScript](assets/overleaf-web-mcp-demo.gif)
+
 Overleaf Web MCP is an MCP server, the `overleaf-web-mcp` [command line](cli.md), and a
 [TypeScript library](sdk.md), all over one engine with the same safety checks. It signs in to
 Overleaf once through a browser window you control, then lets an AI assistant, a script, or your
