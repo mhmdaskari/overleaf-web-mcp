@@ -32,6 +32,10 @@
 
 Overleaf Web MCP is a [Model Context Protocol](https://modelcontextprotocol.io) server, the `overleaf-web-mcp` command line, and a TypeScript library, `createOverleafClient` from `overleaf-web-mcp/core`, all over one engine with the same safety checks. It signs in to Overleaf once through a browser window you control, then lets an AI assistant, a script, or your own program work on your projects the way you would in the web editor: browse files, make revision-checked edits, optionally as tracked changes, compile, and handle review comments and tracked changes. It uses the same browser-facing endpoints the Overleaf editor uses, so no Git integration or premium plan is needed for the core workflow.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mhmdaskari/overleaf-web-mcp/main/docs/assets/overleaf-web-mcp-demo.gif" alt="A 75-second demo: an assistant creates an Overleaf project from a zip, syncs only the changed figures, makes a revision-checked tracked edit that is refused when a co-author changed the text first and lands after a re-read, compiles, replies to a review comment, accepts tracked changes, and the same tools are run from the command line and from TypeScript" width="720">
+</p>
+
 ## What you can say
 
 Once connected, talk to your assistant in plain language. It picks the tools.
