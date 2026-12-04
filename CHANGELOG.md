@@ -1,13 +1,224 @@
 # Changelog
 
-All notable changes to this project are documented here. This project follows
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). From 1.0.0 it covers the tool names,
-input schemas, result shapes, and error codes; the command line's commands, flags, request
-format, output framing, and exit codes; the `overleaf-web-mcp/core` surface the
-[SDK page](https://mhmdaskari.github.io/overleaf-web-mcp/sdk/) lists as stable; and the
-`capabilities` report. A breaking change to any of them waits for a major version, a deprecation
-is announced at least one minor version ahead with both names working, and every change is listed
-below. Before 1.0.0, a minor or patch release could change them, and each such change is listed.
+All notable changes to this project are documented here. This project follows [Semantic
+Versioning](https://semver.org/spec/v2.0.0.html). From 1.0.0 it covers the tool names, input
+schemas, result shapes, and error codes, and from 1.3.0 the MCP prompt names and arguments; the
+command line's commands, flags, request format, output framing, and exit codes; the
+`overleaf-web-mcp/core` surface the [SDK page](https://mhmdaskari.github.io/overleaf-web-mcp/sdk/)
+lists as stable; and the `capabilities` report. A breaking change to any of them waits for a major
+version, a deprecation is announced at least one minor version ahead with both names working, and
+every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
+such change is listed.
+
+## [1.4.1] - 2026-11-23
+
+Dependency floors only. No tool, command, or result changes: the lowest versions of `undici`
+and `zod` the package accepts move past their published advisories.
+
+### Fixed
+
+- The lowest versions of `undici` and `zod` the package accepts now have no published advisory.
+  `undici` rises from `^6.28.1` to `^6.29.1` (GHSA-2m5v-pch6-74hx, GHSA-qrxm-fqhp-jwvm,
+  GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-9fm3-97px-rjf6) and `zod` from `^4.3.2` to
+  `^4.6.7` (GHSA-mrhx-c7xc-m3w5). A fresh install, `npx` included, already resolved the fixed
+  versions; an install into a project that held an older copy could reuse it.
+
+### Internal
+
+- Development dependencies: `vitest` rises to `^4.1.12` (GHSA-82fw-gwwq-j7x9) and
+  `typescript-eslint` to `^8.74.0`, whose `minimatch` is past GHSA-g3hv-75wg-m249. `npm audit`
+  reports no vulnerabilities.
+- Dependabot uses `versioning-strategy: increase`, so its updates raise the ranges in
+  `package.json` along with the lockfile.
+
+## [1.4.0] - 2026-11-23
+
+For history and build insight. An agent can label the project before a large edit, read a
+document as it stood at any earlier version, and restore it; check a manuscript's labels,
+references, and citations without compiling, `.bib` files linked from a reference manager
+included; and map a source line to its place in the PDF and back, or count words. The server is
+also offered as plugins for Claude and Cursor. There are 41 tools.
+
+### Added
+
+- Plugins for Claude and Cursor (#68). `plugins/claude/` and `plugins/cursor/` each wrap the
+  published npm package and contain no server code: a manifest, an MCP configuration that starts
+  `npx -y overleaf-web-mcp@X.Y.Z serve` pinned to the exact release, copies of the three Agent
+  Skills, and a README that says what the plugin runs, sends, and stores.
+  `.claude-plugin/marketplace.json` makes the repository a Claude Code plugin marketplace, so
+  `/plugin install overleaf-web-mcp --marketplace mhmdaskari/overleaf-web-mcp` installs the
+  server and the skills together, and `.cursor-plugin/marketplace.json` names the Cursor plugin's
+  folder. The npm package does not include `plugins/`, and its contents are unchanged.
+- `check_references` (#59), a read-only tool in the `sections` toolset, also `call
+  check_references` and `client.checkReferences`. From `rootFilePath` or the root document it
+  follows the include directives as `get_full_document` does, reads the `.bib` files named by
+  `\bibliography` or `\addbibresource`, and returns `undefinedReferences`,
+  `undefinedCitations`, `unusedLabels`, `unusedBibEntries`, and `duplicateLabels`, each a list of
+  `{ key, filePath, line }` of at most 500, with `citationsChecked`, `truncated`, `filesRead`, and
+  `unresolved`. `\bibitem` keys count as definitions. A `.bib` file Overleaf holds as an
+  uploaded file, such as a reference manager's linked file, is downloaded and read like a text
+  one. A bibliography file that is missing or named through a macro is listed in `unresolved`
+  with reason `missing` or `macro_argument` and does not fail the call; `citationsChecked` is
+  then `false` and `undefinedCitations` empty. It reads source text, not TeX, which its description
+  states; it compiles nothing.
+- `manage_history` (#46, #47), a destructive tool in the `history` toolset, also `call
+  manage_history` and `client.manageHistory`, with two actions. `create_label` takes `comment`
+  (1 to 1,000 characters), labels the version current just before the call, and returns `label`
+  `{ id, comment, version, createdAt }` and `verified`, from a read-back of the project's labels.
+  `restore_file` takes `filePath`, `version` or `labelId`, and `confirmPath`, which must equal
+  `filePath` (`CONFIRMATION_MISMATCH` otherwise, with nothing sent). Overleaf replaces the live
+  document with a new one holding the old text, so the result names the new `docId`,
+  `previousDocId`, and the new document's `revision`, `protocol`, and `trackChangesActive`, read
+  from a fresh join, and `contentMatches`. Edits, tracked changes, and comments made since that
+  version are gone, and comment threads get new ids. A lost or failed answer is classified from a
+  read-back: `recoveredAfterTimeout: true`, `REMOTE_ERROR` with `details.outcome: "not_applied"`
+  (a restore Overleaf failed that changed nothing), or `OUTCOME_UNKNOWN`; neither action is ever
+  resent. A project with no history yet is `INVALID_ARGUMENT` with `details.kind: "no_history"`.
+  Its effects are `overleaf-write`, `overleaf-read`, and `overleaf-delete`.
+- `read_file_version` (#47), a read-only tool in the `history` toolset, also `call
+  read_file_version` and `client.readFileVersion`: the text of a document at a `version` or at a
+  label's version (`labelId`), with no revision. A path the version lacks is `NOT_FOUND`, a
+  binary file is `INVALID_ARGUMENT` with `details.kind: "binary_file"`, and a version past the
+  current one is `INVALID_ARGUMENT` with `details.kind: "version_ahead"` and
+  `details.currentVersion`.
+- `inspect_build` (#51), a read-only tool in the `compile` toolset, also `call inspect_build` and
+  `client.inspectBuild`, with three actions. `source_to_pdf` (`filePath`, `line`, optional
+  `column`) returns `positions` `{ page, h, v, width, height }` in PDF points, and
+  `pdf_to_source` (`page`, `h`, `v`) returns `locations` `{ filePath, line, column }`, both from
+  the SyncTeX data of the build `buildRef` names, or of the latest build in this process
+  (`NO_BUILD` without one, `BUILD_NOT_FOUND` once Overleaf has dropped it). `word_count` runs
+  texcount over the current sources from `filePath` or the root document, with no build needed,
+  and returns `rootFilePath` and `wordCount` with `textWords`, `headWords`, `outsideWords`,
+  `totalWords`, `headers`, `floats`, `mathInline`, `mathDisplay`, and `errors`. Results never
+  carry document text. A `filePath` with `..` or a backslash is `INVALID_ARGUMENT` with
+  `details.kind: "invalid_path"`.
+
+### Fixed
+
+- `monitor_project_history` failed with `PROTOCOL_UNSUPPORTED` on a project whose recent history
+  holds a file restore, made in the web editor or with `restore_file`: Overleaf stamps that
+  update's origin with an ISO timestamp, not a number. Both forms are read, and `origin.timestamp`
+  is returned as an ISO string as before.
+
+### Documentation
+
+- A troubleshooting entry in the installation guide (#69) for an MCP client that starts an older
+  server, or lists no `sign_in`: `npx -y overleaf-web-mcp serve` runs a global install of any
+  version when there is one. It names `npm ls -g overleaf-web-mcp`, the update command, and the
+  uninstall command, with the caveat about a scheduled `keepalive`. Each `npm install -g` in the
+  installation and command line guides now says that a global install decides what `npx` runs.
+
+### Internal
+
+- The bound `test/server.test.ts` holds on the names, descriptions, and input schemas of
+  `tools/list` rises from 60,000 to 68,000 characters for the four new tools; the list is 67,750
+  characters with all 41.
+- `compile_project` sends a random `editorId` with each compile, as Overleaf's editor does, and
+  its `buildRef` carries it, so SyncTeX can find the build in Overleaf's compile cache. A
+  `buildRef` from an earlier release still works everywhere.
+- `scripts/bump-version.ts` sets the version in both plugin manifests and the exact
+  `overleaf-web-mcp@X.Y.Z` pin in both plugin MCP configurations on every release, and moves the
+  minor-version pin in the plugins' copies of the skills. `scripts/preflight.ts` fails when any
+  of them differs from `package.json`, and `scripts/check-pack.ts` refuses a package that
+  contains `plugins/`. `test/plugins.test.ts` keeps the skill copies identical to `skills/` and
+  holds each plugin folder to the directories' file rules: no lockfile, `.npmrc`, symbolic link,
+  or file over 256 KiB.
+
+## [1.3.0] - 2026-11-18
+
+For desktop apps. Claude Desktop installs the server as an extension, and any MCP client can sign
+in without a terminal: `serve` now starts without a saved session, and the new `sign_in` tool
+opens the sign-in window on request, on macOS, Windows, and Linux. The three workflows of the
+Agent Skills are offered as MCP prompts. Two processes sharing one session file no longer
+overwrite each other's session, and the installation guide covers Cursor, the Codex app, and
+Antigravity.
+
+### Added
+
+- MCP prompts (#56): `revise_manuscript`, `address_reviewer_comments`, and `sync_sources`, the
+  three workflows of the Agent Skills written for tool calls. `prompts/list` offers them on both
+  protocol eras, and `prompts/get` returns one user message with the steps and the arguments
+  filled in as quoted strings. Every argument is optional and at most 4,096 characters; an
+  unknown argument is refused. A prompt runs nothing and reads no session. Under
+  `OVERLEAF_TOOLSETS`, a prompt is offered only when every tool it names is. `tools/list` is
+  unchanged, and the command line and SDK are unchanged.
+- A Claude Desktop extension (#52): `overleaf-web-mcp-X.Y.Z.mcpb`, attached to the GitHub
+  Release from this version on. It runs `serve` from the same build as the npm package, on the
+  Node.js Claude Desktop ships with, on macOS, Windows, and Linux. Its three optional settings are the
+  Overleaf address (`OVERLEAF_BASE_URL`, default `https://www.overleaf.com`), the allowed
+  project ids (`OVERLEAF_ALLOWED_PROJECTS`, default empty, which allows every project), and the
+  browser used to sign in (`OVERLEAF_BROWSER_PATH`, default empty, found automatically).
+
+- `sign_in` (#54), an MCP tool that opens a browser window on the user's computer for them to
+  sign in to Overleaf and saves the session, as `npx overleaf-web-mcp login` does, so a client
+  with no terminal can sign in. A session that already works is returned with `status:
+  "signed_in"` and `alreadySignedIn: true`, and nothing opens. Otherwise the sign-in runs in the
+  background: the call waits up to 40 seconds, under the usual 60-second tool-call timeout, and
+  answers `status: "waiting"` with `deadline` while the user signs in; a later call answers
+  `signed_in` with the `auth_status` fields. A failed sign-in is reported once by the next call,
+  which opens nothing. While a window is open, other tools, and a second `login`, fail with
+  `AUTH_EXPIRED` and `details.reason: "sign_in_in_progress"`. It is listed only by `serve`, in
+  the `account` toolset, and has no command or SDK method; `serve` lists 37 tools, and
+  `createMcpServer` lists it only for a runtime with `signIn`. Its annotations are not read-only,
+  not destructive, idempotent, and open-world.
+- On Linux, `sign_in` and `login` open the window on the desktop even when the server was
+  started by a desktop app, which passes no display variables: `DISPLAY`, `WAYLAND_DISPLAY`, and
+  the related session variables are read from the user's systemd session, and a variable the
+  server was given is never replaced. When no display can be found, they fail with `NOT_FOUND`
+  and `details.reason: "no_display"` before opening anything.
+- The `sign-in` effect, in `EFFECTS` and `OVERLEAF_ALLOWED_EFFECTS`. With an allowlist that leaves
+  it out, `sign_in` is not listed, and a call to it is `POLICY_DENIED`.
+
+### Changed
+
+- `serve` starts without a working session (#54). It used to exit with `AUTH_EXPIRED` before
+  answering the client, which an MCP client shows only as "failed to connect"; now the client
+  connects, `tools/list` is unchanged, and each tool answers `AUTH_EXPIRED` until the user signs
+  in. A session saved later, by `login` in a terminal, is picked up on the next call without a
+  restart, and a call that finds the session expired makes the next call read the session file
+  again. While signed out, a call sends nothing to Overleaf unless the session file has changed.
+  A session file that others can read, and any other startup failure, still stop the server.
+  Operation commands and the SDK still open the session up front and fail with `AUTH_EXPIRED`
+  when there is none.
+- The server instructions tell the assistant, on `AUTH_EXPIRED`, to call `sign_in` with the
+  user's agreement, or have the user run `login`, instead of stopping.
+- `login` locks the browser profile while its window is open. A second sign-in on the same
+  computer, from `login` or `sign_in`, fails at once with `AUTH_EXPIRED` and
+  `details.reason: "sign_in_in_progress"`; before, its window closed at once and it failed as a
+  cancelled sign-in.
+
+### Fixed
+
+- A process holding an older or expired session no longer overwrites a newer one (#64). Every
+  runtime (the server, each command, the SDK) saves the cookies Overleaf sends back; it used to
+  apply them over whatever the session file held, so a server whose session had expired could
+  replace the session a `login` in another terminal had just saved with an anonymous one. It now
+  leaves the file alone when a cookie it changes no longer holds the value it had, and only that
+  process's own session fails with `AUTH_EXPIRED`.
+- A running server or SDK client whose session file was removed failed every later call with
+  `PARTIAL_CLEANUP` ("Could not safely persist refreshed cookies") until restarted. It now writes
+  nothing back, as when another process saved a different session, and keeps the session it
+  holds.
+
+### Documentation
+
+- The installation guide (#65) covers Antigravity, with its configuration files and where to open
+  them; the Codex app, which shares `config.toml` with the Codex command line; and an "Add to
+  Cursor" link that installs `npx -y overleaf-web-mcp serve`. Troubleshooting explains the "`spawn
+  npx ENOENT`" of apps opened from the Dock or Start menu, and the toolsets section explains clients
+  that cap the number of tools. `test/docs-install.test.ts` checks every client block, registration
+  command, and the Cursor link against the definition in `server.json`.
+
+### Internal
+
+- `scripts/build-mcpb.ts` builds the extension after `npm run build`. It installs the production
+  dependencies in a clean folder, starts the command line and loads the MCP server from it with
+  the default settings, then validates and packs it with the `mcpb` command line pinned to
+  2.1.2. It fails, and removes the file, when the bundle holds anything outside `dist/`, the
+  production dependencies, `manifest.json`, `package.json`, `package-lock.json`, and `LICENSE`.
+  CI runs it on Ubuntu with Node 24, and the publish workflow attaches the result to the release.
+- `manifest.json` joins the files `scripts/bump-version.ts` sets and preflight compares, and
+  `test/version.test.ts` holds its version to `package.json`.
 
 ## [1.2.0] - 2026-11-14
 

@@ -10,6 +10,14 @@ import {
   type UnresolvedInclude,
 } from '../core/includes.js'
 import { AccessPolicy } from '../core/policy.js'
+import {
+  compareReferences,
+  scanBibEntries,
+  scanLatexReferences,
+  type BibliographyTarget,
+  type ReferenceReport,
+  type ReferenceSite,
+} from '../core/references.js'
 import { decodeRevision } from '../core/revision.js'
 import { findSections, replaceSection, SECTION_COMMANDS, type LatexSection } from '../core/sections.js'
 import { normalizeLf } from '../core/text.js'
@@ -26,6 +34,9 @@ interface SectionDocuments {
     writeMode?: WriteMode
   ): Promise<WriteFileResult>
 }
+
+/** The bytes of an uploaded or linked project file, read into memory. */
+type FileBytesReader = (projectId: string, filePath: string) => Promise<Uint8Array>
 
 /** The project tree as the flattener needs it: entities and the configured root document. */
 type ProjectTreeReader = (projectId: string) => Promise<{ entities: readonly IncludeEntity[]; rootDocPath?: string }>
@@ -61,6 +72,32 @@ interface SectionLocation {
 export interface SectionOptions {
   /** Parse the document with its include directives followed, from `filePath` down. */
   followIncludes?: boolean | undefined
+}
+
+/** What check_references returns. */
+export interface ReferenceCheck extends ReferenceReport {
+  rootFilePath: string
+  /** Every LaTeX file visited, in order, then every bibliography file read. */
+  filesRead: string[]
+  unresolved: UnresolvedInclude[]
+}
+
+/**
+ * The project file a bibliography names. BibTeX and Biber look in the folder the compile runs in,
+ * the project root, so a name is resolved from there: as written, then with `.bib` added. A text
+ * document wins over an uploaded file of the other name. An uploaded file is how Overleaf holds a
+ * `.bib` linked from a reference manager or a URL.
+ */
+function resolveBibliography(
+  bibliography: BibliographyTarget,
+  entities: readonly IncludeEntity[]
+): { path: string; type: 'doc' | 'file' } | { reason: 'missing' | 'macro_argument' } {
+  if (/[\\#]/u.test(bibliography.target)) return { reason: 'macro_argument' }
+  const written = bibliography.target.replace(/^\.\//u, '')
+  const candidates = bibliography.addsExtension && !written.endsWith('.bib') ? [`${written}.bib`, written] : [written]
+  const found = candidates.flatMap(candidate => entities.filter(item => item.path === candidate))
+  const entity = found.find(item => item.type === 'doc') ?? found.find(item => item.type === 'file')
+  return entity === undefined ? { reason: 'missing' } : { path: entity.path, type: entity.type as 'doc' | 'file' }
 }
 
 const COMMAND_ALTERNATION = SECTION_COMMANDS.join('|')
@@ -153,11 +190,16 @@ function sectionNotFound(sectionId: string, followIncludes: boolean): McpError {
 export class SectionsApi {
   readonly #documents: SectionDocuments
   readonly #getProjectTree: ProjectTreeReader
+  readonly #readFileBytes: FileBytesReader | undefined
   readonly #policy: AccessPolicy
 
-  constructor(documents: SectionDocuments, options: { getProjectTree: ProjectTreeReader; policy?: AccessPolicy }) {
+  constructor(
+    documents: SectionDocuments,
+    options: { getProjectTree: ProjectTreeReader; readFileBytes?: FileBytesReader; policy?: AccessPolicy }
+  ) {
     this.#documents = documents
     this.#getProjectTree = options.getProjectTree
+    this.#readFileBytes = options.readFileBytes
     this.#policy = options.policy ?? AccessPolicy.permissive
   }
 
@@ -233,6 +275,49 @@ export class SectionsApi {
     }
   }
 
+  /**
+   * Compares the labels, references, and citations of a manuscript, from `rootFilePath` or the
+   * project's root document down through its includes, with the entries of the `.bib` files it
+   * names. It reads source text only, so a result is a prompt to look, not proof.
+   */
+  async checkReferences(projectId: string, rootFilePath?: string): Promise<ReferenceCheck> {
+    const { document, entities } = await this.#flattenWithTree(projectId, rootFilePath)
+    const scans = document.files.map(path => scanLatexReferences(path, document.documents.get(path)!.content))
+    const unresolved = [...document.unresolved]
+    const bibFiles: string[] = []
+    const bibEntries: ReferenceSite[] = []
+    let bibliographyComplete = true
+    for (const bibliography of scans.flatMap(scan => scan.bibliographies)) {
+      const resolved = resolveBibliography(bibliography, entities)
+      const readBytes = this.#readFileBytes
+      // Without a reader for uploaded files, as in a runtime built for documents alone, a linked
+      // .bib stays unresolved rather than being taken for an empty one.
+      if ('reason' in resolved || (resolved.type === 'file' && readBytes === undefined)) {
+        bibliographyComplete = false
+        unresolved.push({
+          file: bibliography.filePath,
+          line: bibliography.line,
+          target: bibliography.target,
+          reason: 'reason' in resolved ? resolved.reason : 'binary_file',
+        })
+        continue
+      }
+      if (bibFiles.includes(resolved.path)) continue
+      bibFiles.push(resolved.path)
+      const content =
+        resolved.type === 'file' && readBytes !== undefined
+          ? normalizeLf(new TextDecoder().decode(await readBytes(projectId, resolved.path)))
+          : (await this.#documents.readFile(projectId, resolved.path)).content
+      bibEntries.push(...scanBibEntries(resolved.path, content))
+    }
+    return {
+      rootFilePath: document.rootFilePath,
+      ...compareReferences(scans, bibEntries, { bibliographyComplete }),
+      filesRead: [...document.files, ...bibFiles],
+      unresolved,
+    }
+  }
+
   async writeSection(
     projectId: string,
     filePath: string,
@@ -290,6 +375,14 @@ export class SectionsApi {
   }
 
   async #flatten(projectId: string, rootFilePath: string | undefined, maxDepth = DEFAULT_INCLUDE_DEPTH) {
+    return (await this.#flattenWithTree(projectId, rootFilePath, maxDepth)).document
+  }
+
+  async #flattenWithTree(
+    projectId: string,
+    rootFilePath: string | undefined,
+    maxDepth = DEFAULT_INCLUDE_DEPTH
+  ): Promise<{ document: FlattenedDocument; entities: readonly IncludeEntity[] }> {
     this.#policy.assertProject(projectId)
     this.#policy.assertEffect('overleaf-read')
     const tree = await this.#getProjectTree(projectId)
@@ -306,7 +399,7 @@ export class SectionsApi {
     if (rootEntity.type !== 'doc') {
       throw new McpError('INVALID_ARGUMENT', `${rootEntity.path} is a ${rootEntity.type}, not a doc.`)
     }
-    return await flattenDocument(
+    const document = await flattenDocument(
       rootEntity.path,
       {
         entities: tree.entities,
@@ -314,5 +407,6 @@ export class SectionsApi {
       },
       { maxDepth }
     )
+    return { document, entities: tree.entities }
   }
 }

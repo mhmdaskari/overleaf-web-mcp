@@ -114,6 +114,53 @@ describe.skipIf(!enabled)('disposable Overleaf live project', () => {
     }
   )
 
+  test.skipIf(process.env.RUN_OVERLEAF_LIVE_HISTORY_TESTS !== '1')(
+    'labels a checkpoint, reads a document at it, and restores the document to it',
+    async () => {
+      const service = createOverleafService(runtime)
+      const filePath = `mcp-history-${Date.now()}.tex`
+      const original = 'Original history text.\n'
+      try {
+        await service.create_file({ projectId, filePath, content: original })
+        const created = await service.manage_history({
+          projectId,
+          action: 'create_label',
+          comment: `mcp checkpoint ${filePath}`,
+        })
+        expect(created).toMatchObject({ action: 'create_label', verified: true })
+        const labelId = created.label!.id
+        const history = await service.monitor_project_history({ projectId })
+        expect(history.updates.flatMap(update => update.labels).map(label => label.id)).toContain(labelId)
+
+        const before = await service.read_file({ projectId, filePath })
+        await service.write_file({ projectId, filePath, revision: before.revision, content: 'Changed text.\n' })
+        const old = await service.read_file_version({ projectId, filePath, labelId })
+        expect(old.content).toBe(original)
+
+        const restored = await service.manage_history({
+          projectId,
+          action: 'restore_file',
+          filePath,
+          labelId,
+          confirmPath: filePath,
+        })
+        expect(restored).toMatchObject({ action: 'restore_file', contentMatches: true })
+        expect(restored.docId).not.toBe(restored.previousDocId)
+        const after = await service.read_file({ projectId, filePath })
+        expect(after).toMatchObject({ content: original, revision: restored.revision })
+        // Overleaf stamps a restore's origin with an ISO timestamp; the history must still read.
+        const restoredHistory = await service.monitor_project_history({ projectId })
+        expect(restoredHistory.updates.some(update => update.origin?.kind === 'file-restore')).toBe(true)
+      } finally {
+        const tree = await runtime.entities.getProjectTree(projectId)
+        if (tree.entities.some(entity => entity.path === filePath)) {
+          await service.manage_entity({ projectId, action: 'delete', path: filePath, confirmPath: filePath })
+        }
+      }
+    },
+    120_000
+  )
+
   test.skipIf(process.env.RUN_OVERLEAF_LIVE_TAG_TESTS !== '1')(
     'creates a throwaway tag, files the project in it, edits it, and deletes it again',
     async () => {
@@ -244,6 +291,28 @@ describe.skipIf(!enabled || process.env.RUN_OVERLEAF_LIVE_LIFECYCLE_TESTS !== '1
         const compiled = await runtime.compile.compileProject(created.projectId)
         expect(compiled).toMatchObject({ status: 'success', rootFilePath: 'paper.tex' })
         expect(compiled.summary).toMatchObject({ builtCleanly: true, errorCount: 0, pageCount: 1 })
+        // SyncTeX and the word count read the build through its buildRef, as another process would.
+        const mapped = await service.inspect_build({
+          projectId: created.projectId,
+          action: 'source_to_pdf',
+          buildRef: compiled.buildRef,
+          filePath: 'paper.tex',
+          // Line 4 holds the text; line 3 is the '% edited' comment.
+          line: 4,
+        })
+        expect(mapped.positions?.[0]).toMatchObject({ page: 1 })
+        const position = mapped.positions![0]!
+        const back = await service.inspect_build({
+          projectId: created.projectId,
+          action: 'pdf_to_source',
+          buildRef: compiled.buildRef,
+          page: position.page,
+          h: position.h,
+          v: position.v,
+        })
+        expect(back.locations?.[0]).toMatchObject({ filePath: 'paper.tex', line: 4 })
+        const counted = await service.inspect_build({ projectId: created.projectId, action: 'word_count' })
+        expect(counted.wordCount?.totalWords).toBeGreaterThan(0)
         const output = await mkdtemp(join(tmpdir(), 'overleaf-live-compile-'))
         try {
           const pdf = await runtime.compile.downloadCompileOutput(created.projectId, join(output, 'paper.pdf'))

@@ -21,6 +21,36 @@ which opens no session, and `SERVER_VERSION` in the SDK say which you have. The 
 - The [SDK](sdk.md#stable-surface) surface has existed since 0.5.0 and follows Semantic
   Versioning from 1.0.0. Before 1.0.0 a minor release could change it.
 
+## 1.4.0
+
+[Changelog](changelog.md#140-2026-11-23)
+
+- **Plugins:** the server and the three Agent Skills as a [Claude Code
+  plugin](install.md#2-connect-your-mcp-client), installed with
+  `/plugin install overleaf-web-mcp --marketplace mhmdaskari/overleaf-web-mcp`, and a Cursor
+  plugin in `plugins/cursor/`.
+- **MCP tools:** [`check_references`](tools.md#check_references-read-only), undefined and unused labels,
+  references, and citations read from the source without compiling;
+  [`read_file_version`](tools.md#read_file_version-read-only), a document's text at an earlier version or
+  label; [`manage_history`](tools.md#manage_history-destructive), history labels as checkpoints and
+  restoring one document to an earlier version; and [`inspect_build`](tools.md#inspect_build-read-only),
+  SyncTeX between a build's PDF and its source, and a word count.
+
+## 1.3.0
+
+[Changelog](changelog.md#130-2026-11-18)
+
+- **MCP prompts:** [`revise_manuscript`, `address_reviewer_comments`, and
+  `sync_sources`](tools.md#workflow-prompts), the three workflows as prompts a client can offer
+  by name.
+- **MCP tools:** [`sign_in`](tools.md#sign_in), signing in without a terminal; `serve` starts
+  without a working session.
+- **Configuration:** the `sign-in` effect for
+  [`OVERLEAF_ALLOWED_EFFECTS`](configuration.md#access-policy).
+- **Claude Desktop:** an [extension](install.md#2-connect-your-mcp-client),
+  `overleaf-web-mcp-X.Y.Z.mcpb`, attached to each GitHub Release, with the Overleaf address,
+  the allowed project ids, and the sign-in browser as settings.
+
 ## 1.2.0
 
 [Changelog](changelog.md#120-2026-11-14)

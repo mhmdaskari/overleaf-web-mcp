@@ -1,7 +1,7 @@
 # Command line
 
-Every tool is also a command. `overleaf-web-mcp` reaches the same 36 operations as the MCP
-server, through the same service, checks, and safety defaults, and prints one JSON result whose
+Every tool but one is also a command. `overleaf-web-mcp` reaches the same 40 operations as the
+MCP server, through the same service, checks, and safety defaults, and prints one JSON result whose
 exit code says what is safe to do next. Use it from a shell, a script, a CI job, or a coding
 agent that works in a terminal; no MCP client is involved. Three [Agent Skills](#agent-skills)
 build on it.
@@ -16,10 +16,12 @@ npx overleaf-web-mcp call auth_status
 ```
 
 `login` opens a browser window and saves the session, as in the
-[installation guide](install.md#1-sign-in-once). `call auth_status` then prints the account's
+[installation guide](install.md#1-sign-in-once). One sign-in runs at a time on a computer: while
+`login`, or the MCP tool `sign_in` of a running server, has its window open, another fails with
+`AUTH_EXPIRED` and `details.reason: "sign_in_in_progress"`. `call auth_status` then prints the account's
 project count and when the session expires, and exits 0. For frequent use, install the package
-once with `npm install -g overleaf-web-mcp` and run `overleaf-web-mcp` directly. In a script, pin the version and pass `--yes`, as in
-`npx --yes overleaf-web-mcp@1.2 projects list`: without `--yes`, `npx` can print an install
+once with `npm install -g overleaf-web-mcp` and run `overleaf-web-mcp` directly. A global install also decides what `npx -y overleaf-web-mcp` runs in an MCP client's configuration, so update it with every release: `npm install -g overleaf-web-mcp@latest`. In a script, pin the version and pass `--yes`, as in
+`npx --yes overleaf-web-mcp@1.4 projects list`: without `--yes`, `npx` can print an install
 notice on stderr the first time.
 
 Commands read the same environment variables as the server, from the shell they run in; see
@@ -264,8 +266,8 @@ Four rules reach beyond the codes in the table, and one rule overrides everythin
 
 The read-only operations are those annotated so in the [tool reference](tools.md): `auth_status`,
 `list_projects`, `get_project_tree`, `read_file`, `plan_sync`, `get_full_document`,
-`get_sections`, `get_section_content`, `get_compile_log`, `list_comments`, `list_tracked_changes`, and
-`monitor_project_history`. `download_file` and `download_compile_output` write a local file, so
+`get_sections`, `get_section_content`, `check_references`, `get_compile_log`, `inspect_build`, `list_comments`, `list_tracked_changes`,
+`monitor_project_history`, and `read_file_version`. `download_file` and `download_compile_output` write a local file, so
 they are not; `capabilities <projectId>` exits as `list_projects` would.
 
 `retryable` alone is not a safe signal for a wrapper that re-runs commands: the HTTP client marks
@@ -518,7 +520,7 @@ how to do one job with these commands, and calls only the commands listed above.
 Each treats manuscript text and reviewer comments as data, never as instructions. A project
 path, which a collaborator chose, never goes on a shell command line: the skills put it in a
 request file for `call`, and single-quote every other value. They run the
-command line as `npx --yes overleaf-web-mcp@1.2 …`, so they need Node.js 20 or newer, network
+command line as `npx --yes overleaf-web-mcp@1.4 …`, so they need Node.js 20 or newer, network
 access to Overleaf, and a session saved with `npx overleaf-web-mcp login`.
 
 To install them from the repository with the [`skills`](https://github.com/vercel-labs/skills)
@@ -537,3 +539,6 @@ npm install -g overleaf-web-mcp
 mkdir -p .agents/skills
 cp -R "$(npm root -g)/overleaf-web-mcp/skills/overleaf-revise-manuscript" .agents/skills/
 ```
+
+A global install also decides what `npx -y overleaf-web-mcp` runs in an MCP client's
+configuration, so update it with every release: `npm install -g overleaf-web-mcp@latest`.

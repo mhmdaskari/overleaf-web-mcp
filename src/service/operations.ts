@@ -10,6 +10,7 @@ import { asMcpError, McpError } from '../core/errors.js'
 import { resolveTextContent } from '../core/local-file.js'
 import { AccessPolicy } from '../core/policy.js'
 import type { EntityAction } from '../overleaf/entities.js'
+import type { VersionSelector } from '../overleaf/history.js'
 import type { ProjectAction } from '../overleaf/projects.js'
 import type { TagAction } from '../overleaf/tags.js'
 
@@ -83,6 +84,11 @@ function notify(context: OperationContext, diagnostic: OperationDiagnostic): voi
   } catch {
     // A diagnostic that cannot be delivered never changes the call's outcome.
   }
+}
+
+/** The version a history read or restore names; `checkInput` has made sure exactly one is given. */
+function versionSelector(input: { version?: number | undefined; labelId?: string | undefined }): VersionSelector {
+  return input.labelId === undefined ? { version: input.version! } : { labelId: input.labelId }
 }
 
 function manageProjectAction(input: OperationInput<'manage_project'>): ProjectAction {
@@ -301,6 +307,10 @@ export function createOverleafService(runtime: OverleafServiceRuntime): Overleaf
           { followIncludes: input.followIncludes }
         )
     ),
+    check_references: operation(
+      'check_references',
+      async input => await runtime.sections.checkReferences(input.projectId, input.rootFilePath)
+    ),
     compile_project: operation(
       'compile_project',
       async input =>
@@ -329,6 +339,32 @@ export function createOverleafService(runtime: OverleafServiceRuntime): Overleaf
           overwrite: input.overwrite,
         })
     ),
+    inspect_build: operation('inspect_build', async input => {
+      const { projectId, buildRef } = input
+      if (input.action === 'source_to_pdf') {
+        return await runtime.compile.inspectBuild(projectId, {
+          action: 'source_to_pdf',
+          buildRef,
+          filePath: input.filePath!,
+          line: input.line!,
+          column: input.column,
+        })
+      }
+      if (input.action === 'pdf_to_source') {
+        return await runtime.compile.inspectBuild(projectId, {
+          action: 'pdf_to_source',
+          buildRef,
+          page: input.page!,
+          h: input.h!,
+          v: input.v!,
+        })
+      }
+      return await runtime.compile.inspectBuild(projectId, {
+        action: 'word_count',
+        buildRef,
+        rootFilePath: input.filePath,
+      })
+    }),
     list_comments: operation(
       'list_comments',
       async input =>
@@ -370,6 +406,15 @@ export function createOverleafService(runtime: OverleafServiceRuntime): Overleaf
     monitor_project_history: operation(
       'monitor_project_history',
       async input => await runtime.history.monitorProjectHistory(input.projectId, input.sinceVersion)
+    ),
+    read_file_version: operation(
+      'read_file_version',
+      async input => await runtime.history.readFileVersion(input.projectId, input.filePath, versionSelector(input))
+    ),
+    manage_history: operation('manage_history', async input =>
+      input.action === 'create_label'
+        ? await runtime.history.createLabel(input.projectId, input.comment!)
+        : await runtime.history.restoreFile(input.projectId, input.filePath!, versionSelector(input), input.confirmPath)
     ),
   }
 }

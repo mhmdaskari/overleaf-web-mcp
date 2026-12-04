@@ -35,6 +35,7 @@ npm run format:check # prettier; npm run format rewrites the files
 npm test             # vitest, no network needed
 npm run build        # emits dist/
 npx tsx scripts/check-pack.ts  # after a build: checks the published file list, the three skills/*/SKILL.md included
+npx tsx scripts/build-mcpb.ts  # after a build: the Claude Desktop extension, in build/
 ```
 
 CI runs all of these on Ubuntu with Node 20 and 24, and the type-check, tests, and build on
@@ -91,8 +92,9 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - Only `src/mcp/`, `src/server.ts`, `src/cli.ts`, and `src/index.ts` import the MCP SDK or the
   adapter; ESLint enforces it, type imports included.
 - Tool names, input schemas, result shapes, and error codes are the public contract, and so are
-  the CLI's command names, flags, request format, output framing, and exit codes, and the
-  `overleaf-web-mcp/core` surface `docs/sdk.md` lists as stable, and the `capabilities` report.
+  the MCP prompt names and arguments, the CLI's command names, flags, request format, output
+  framing, and exit codes, and the `overleaf-web-mcp/core` surface `docs/sdk.md` lists as stable,
+  and the `capabilities` report.
   Any change is listed in `CHANGELOG.md` under the next version.
 - Every result validates against its operation's `outputSchema` on every return path and carries
   no key the schema does not declare. zod drops an undeclared key without failing, so the
@@ -106,7 +108,9 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - Live tests are opt-in with `RUN_OVERLEAF_LIVE_TESTS=1` and must target a disposable project
   the maintainer owns. Never point them at a real manuscript.
 - `test/mcp/tools.test.ts` asserts the README badge, every "All N tools", the Tools cell of the
-  README's comparison and of `docs/comparison.md`, and `docs/tools.md` agree with `TOOL_NAMES`. Update them when adding or removing a tool.
+  README's comparison and of `docs/comparison.md`, and `docs/tools.md` agree with
+  `LISTED_TOOL_NAMES`, the operations plus the MCP-only `sign_in`. Update them when adding or
+  removing a tool.
 - `test/server.test.ts` compares `tools/list` with `test/__snapshots__/list-tools.json`. Update the
   snapshot (`npx vitest run -u`) only for a change listed in `CHANGELOG.md`.
 - The golden tests in `test/golden/` (with `test/helpers/golden.ts`) snapshot tool results taken
@@ -146,6 +150,9 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - `docs/cli.md` lists every command `renderHelp` prints, and `docs/sdk.md` names the stable
   `overleaf-web-mcp/core` surface; a test holds both.
 - `skills/*/SKILL.md` use only commands `renderHelp` lists and name no assistant or model.
+  `plugins/claude/skills/` and `plugins/cursor/skills/` are copies, since a plugin may not link
+  outside its folder; copy a changed skill into both, and `test/plugins.test.ts` fails until they
+  match.
 - Every feature on the site carries a version tag, `<!-- md:version X.Y.Z -->`, which
   `overrides/hooks/shortcodes.py` renders as a badge linking to that release in the changelog;
   `mkdocs build` fails on a version without a `## [X.Y.Z]` heading. The tag goes on the line under
@@ -159,7 +166,9 @@ These held through every release so far; keep them.
 
 - Tool names are snake_case `verb_noun` (`list_projects`, `manage_entity`), and parameters are
   camelCase. A tool name is also its command line and SDK name (`call read_file`,
-  `client.readFile`), so naming one names all three.
+  `client.readFile`), so naming one names all three. The one exception is `sign_in`, an MCP-only
+  tool: it opens a browser window, which the command line does only through `login` and the SDK
+  never does.
 - Every tool description costs an MCP client context on every turn. Prefer an `action` enum on an
   existing tool, as `manage_entity`, `manage_project`, and `manage_tracked_changes` do, to one new
   tool per verb. A check that needs no agent, such as `doctor` or `capabilities`, is a command line
@@ -212,6 +221,13 @@ Each addition touches several files, and the tests fail until they agree.
   README's "N tools in eight groups" and the opening line of `docs/cli.md`. A command line
   shorthand only if scripts will use it often. The SDK client and `call <tool>` derive their names
   from the operation, so they need nothing more.
+- **An MCP-only tool** (only for what the command line and SDK must not do, as `sign_in` opens a
+  browser window): its definition next to its registration in `src/mcp/` (name, toolset,
+  effects, description, output schema, annotations), `MCP_ONLY_TOOLS` and `LISTED_TOOL_NAMES` in
+  `src/mcp/tools.ts`, the condition under which `offeredToolNames()` lists it, its own tests in
+  `test/mcp/` (listing, output schema on every return path, error shape, annotations, toolset and
+  effect filtering), the `tools/list` snapshot, and in `docs/tools.md` a tagged heading and a note
+  that it has no command or SDK method. The counts the tests hold follow `LISTED_TOOL_NAMES`.
 - **An error code:** `ERROR_CODES` in `src/contracts/error-codes.ts`, its exit code in
   `src/cli/exit-codes.ts`, both exit tables in `test/cli/exit-codes.test.ts` and
   `test/cli/run.test.ts`, the exit-code table in `docs/cli.md`, the error table in
@@ -224,6 +240,10 @@ Each addition touches several files, and the tests fail until they agree.
   `OPERATION_COMMAND_WORDS` (both in `src/cli/commands.ts`; without the word the command is
   treated as unknown), a parser and a `ParsedCommandLine` kind in `src/cli/parse.ts`, a case in
   `runOperationCommand` in `src/cli/run.ts`, tests in `test/cli/`, and `docs/cli.md`.
+- **A prompt:** an entry in `WORKFLOW_PROMPTS` (`src/mcp/prompts.ts`) for a workflow in
+  `skills/`, one step per numbered heading of its `SKILL.md`, which `test/mcp/prompts.test.ts`
+  holds; it names tools in backticks, and it is offered only when every tool it names is. Then a
+  row of the prompt table in `docs/tools.md`.
 - **A shorthand:** an `ALIASES` entry in `src/cli/commands.ts` (usage, options, `build`; the
   parser picks it up), and its usage line and a row of the Commands table in `docs/cli.md`.
   `test/cli/docs.test.ts` holds `docs/cli.md` to the help for both kinds.
@@ -279,14 +299,18 @@ all but noting the MCP protocol versions, prints one line per check, and exits 1
 the rest need a person:
 
 - `npm view overleaf-web-mcp version`, the latest `vX.Y.Z` tag, `package.json`, `SERVER_VERSION`
-  in `src/version.ts`, and both `version` fields of `server.json` agree on the last release.
+  in `src/version.ts`, both `version` fields of `server.json`, the `version` of `manifest.json`
+  (the Claude Desktop extension), and each plugin's manifest `version` and pinned
+  `overleaf-web-mcp@X.Y.Z` agree on the last release.
 - The MCP SDK is still v2: `@modelcontextprotocol/server` 2.x in `dependencies`,
   `@modelcontextprotocol/client` 2.x in `devDependencies`, `npm ls @modelcontextprotocol/sdk`
   prints `(empty)`, and `npm ls zod @modelcontextprotocol/core` shows one copy of each. Note which
   MCP protocol versions the server answers and whether the SDK added one.
 - `SERVER_INSTRUCTIONS` (`src/mcp/instructions.ts`) is under the 450-word bound in
-  `test/server.test.ts`; it was 445 words at 1.0.0, so a release that adds guidance trims
-  elsewhere. The `tools/list` size cap in the same file was 58,992 of 60,000 characters at 1.2.0.
+  `test/server.test.ts`; it was 445 words at 1.0.0 and 446 at 1.3.0, so a release that adds
+  guidance trims elsewhere. The `tools/list` size cap in the same file was 58,992 of 60,000
+  characters at 1.2.0 and 59,551 at 1.3.0, with `sign_in`; 1.4.0 raised it to 68,000 for its
+  four new tools, at 67,750.
 - Every Overleaf route or socket message the release will touch is still in Overleaf's source as
   `docs/private-api.md` describes it.
 - The comparison in the README was checked on the date it states; re-check the projects it names
@@ -303,9 +327,11 @@ the rest need a person:
    exit codes named. Write the date as `YYYY-MM-DD`: the publish workflow only checks that a line
    starting `## [X.Y.Z]` exists, so it accepts a heading still marked `Unreleased`.
 2. **Version.** Run `npx tsx scripts/bump-version.ts X.Y.Z`. It sets the same version in
-   `package.json` and `package-lock.json`, `SERVER_VERSION` in `src/version.ts`, and both
-   `version` fields of `server.json`, and for a major or minor release also moves the
-   `npx --yes overleaf-web-mcp@X.Y` pin in `skills/*/SKILL.md`, `docs/cli.md`, and
+   `package.json` and `package-lock.json`, `SERVER_VERSION` in `src/version.ts`, both
+   `version` fields of `server.json`, the `version` of `manifest.json`, and in `plugins/` each
+   manifest's `version` and the exact `overleaf-web-mcp@X.Y.Z` its MCP configuration starts. For
+   a major or minor release it also moves the `npx --yes overleaf-web-mcp@X.Y` pin in
+   `skills/*/SKILL.md`, the plugins' copies of them, `docs/cli.md`, and
    `test/skills.test.ts`, which fails until it matches. It prints the files it changed, refuses a
    version that is not greater than the current one, and changes nothing if a place it expects is
    missing. It does not touch `CHANGELOG.md`, commit, or tag.
@@ -319,12 +345,12 @@ the rest need a person:
    `npm run build`, `npx tsx scripts/check-pack.ts`, and `mkdocs build --strict` all pass.
 5. **Live tests.** Any release that changes code under `src/overleaf/`, `src/protocol/`,
    `src/http/`, `src/auth/`, `src/core/`, or `src/service/`, or in `src/runtime.ts`,
-   `src/config.ts`, or `src/cli/doctor.ts`, runs the live suites (see `docs/development.md`)
-   against a disposable project the maintainer owns: each file in its own run, after
-   `npm run build`, with a minute between files for Overleaf's join limit. Check afterwards that
-   every throwaway project is in the trash (`projects list --query mcp- --include-trashed`), and
-   tell the maintainer to empty it; the suites never delete. A failure that comes from the
-   account's plan, such as track changes being off, is reported, not patched around.
+   `src/session-runtime.ts`, `src/config.ts`, or `src/cli/doctor.ts`, runs the live suites (see
+   `docs/development.md`) against a disposable project the maintainer owns: each file in its own
+   run, after `npm run build`, with a minute between files for Overleaf's join limit. Check
+   afterwards that every throwaway project is in the trash (`projects list --query mcp-
+   --include-trashed`), and tell the maintainer to empty it; the suites never delete. A failure that
+   comes from the account's plan, such as track changes being off, is reported, not patched around.
 6. **Pull request.** The description says what changed, which issues it closes, which live suites
    ran and with what result, and what was left out. Read it back after creating it and remove any
    footer or link a tool added. Merge to `main` with CI green.
@@ -332,14 +358,18 @@ the rest need a person:
    (`workflow_dispatch`). It checks that the version matches `package.json` and has a
    `CHANGELOG.md` section, re-runs the checks and the packed file list check, publishes to npm
    with trusted publishing, lists the version in the MCP Registry from `server.json` with GitHub
-   OIDC, then creates the `vX.Y.Z` tag and the GitHub Release with that section as its notes.
-   Publishing a GitHub Release with tag `vX.Y.Z` by hand still works and runs the same checks and
-   publish. A run that failed after npm can be re-run; it skips what is already published.
+   OIDC, then creates the `vX.Y.Z` tag and the GitHub Release with that section as its notes,
+   and attaches the Claude Desktop extension, `overleaf-web-mcp-X.Y.Z.mcpb`, built from the same
+   commit. Publishing a GitHub Release with tag `vX.Y.Z` by hand still works and runs the same
+   checks and publish. A run that failed after npm can be re-run; it skips what is already
+   published. Run it right after the merge: the plugin marketplaces in `.claude-plugin/` and
+   `.cursor-plugin/` read `main`, so until npm has the version, a plugin update pins a release
+   that does not exist yet.
 8. **After publishing.** `npm view overleaf-web-mcp version` shows the new version,
-   `npx --yes overleaf-web-mcp@X.Y.Z --help` runs, the GitHub Release and tag exist, the MCP
-   Registry job succeeded, and the docs site, which redeploys on its own from `main`, shows the
-   new changelog section. Close the issues the release shipped, and open issues for what it left
-   out.
+   `npx --yes overleaf-web-mcp@X.Y.Z --help` runs, the GitHub Release and tag exist with the
+   `.mcpb` file attached, the MCP Registry job succeeded, and the docs site, which redeploys on
+   its own from `main`, shows the new changelog section. Close the issues the release shipped,
+   and open issues for what it left out.
 
 ## Style
 

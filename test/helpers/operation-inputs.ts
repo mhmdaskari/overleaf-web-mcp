@@ -29,10 +29,12 @@ export const INPUTS: Record<OperationName, Record<string, unknown>> = {
   get_sections: { projectId: 'p', filePath: 'main.tex' },
   get_section_content: { projectId: 'p', filePath: 'main.tex', sectionId: 's' },
   write_section: { projectId: 'p', filePath: 'main.tex', revision: 'r', sectionId: 's', content: 'x' },
+  check_references: { projectId: 'p' },
   compile_project: { projectId: 'p' },
   stop_compile: { projectId: 'p' },
   get_compile_log: { projectId: 'p' },
   download_compile_output: { projectId: 'p', localPath: '/tmp/paper.pdf' },
+  inspect_build: { projectId: 'p', action: 'source_to_pdf', filePath: 'main.tex', line: 1 },
   list_comments: { projectId: 'p' },
   reply_to_comment: { projectId: 'p', threadId: 't', content: 'Thanks' },
   add_comment: {
@@ -55,4 +57,6 @@ export const INPUTS: Record<OperationName, Record<string, unknown>> = {
     confirmCount: 1,
   },
   monitor_project_history: { projectId: 'p' },
+  read_file_version: { projectId: 'p', filePath: 'main.tex', version: 3 },
+  manage_history: { projectId: 'p', action: 'create_label', comment: 'Before revising' },
 }

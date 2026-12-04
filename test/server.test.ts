@@ -8,7 +8,8 @@ import { INSTRUCTION_WORD_LIMIT, instructionWords } from '../scripts/preflight.j
 import { readConfig } from '../src/config.js'
 import { McpError } from '../src/core/errors.js'
 import { SERVER_INSTRUCTIONS } from '../src/mcp/instructions.js'
-import { ToolActivity, TOOL_NAMES, type ToolCallExtra } from '../src/mcp/tools.js'
+import { promptTools, renderWorkflowPrompt, WORKFLOW_PROMPTS } from '../src/mcp/prompts.js'
+import { LISTED_TOOL_NAMES, ToolActivity, type ToolCallExtra } from '../src/mcp/tools.js'
 import { createMcpServer, runStdioServer, SERVER_NAME, serveOverStdio } from '../src/server.js'
 
 function fakeRuntime() {
@@ -36,6 +37,7 @@ function fakeRuntime() {
       getSections: vi.fn(),
       getSectionContent: vi.fn(),
       writeSection: vi.fn(),
+      checkReferences: vi.fn(),
     },
     compile: {
       compileProject: vi.fn(),
@@ -43,6 +45,7 @@ function fakeRuntime() {
       getCompileLog: vi.fn(),
       downloadCompileOutput: vi.fn(),
       readCompileOutput: vi.fn(),
+      inspectBuild: vi.fn(),
     },
     comments: {
       listComments: vi.fn(),
@@ -51,10 +54,12 @@ function fakeRuntime() {
       setCommentStatus: vi.fn(),
     },
     trackedChanges: { listTrackedChanges: vi.fn(), manageTrackedChanges: vi.fn() },
-    history: { monitorProjectHistory: vi.fn() },
+    history: { monitorProjectHistory: vi.fn(), createLabel: vi.fn(), readFileVersion: vi.fn(), restoreFile: vi.fn() },
     sync: { planSync: vi.fn(), syncDirectory: vi.fn(), deleteEntities: vi.fn(), batchUpload: vi.fn() },
     tags: { manageTags: vi.fn() },
     search: { searchProject: vi.fn() },
+    // As serve's runtime can, so sign_in is listed, snapshotted, and counted in the size cap.
+    signIn: vi.fn(),
   }
 }
 
@@ -90,10 +95,11 @@ function runtimeWithPlanProgress() {
 /**
  * The most characters the names, descriptions, and input schemas of tools/list may take as compact
  * JSON: what an MCP client loads into context on every turn. Set just over the size at 1.2.0
- * (58,992), as the 450-word bound holds the instructions. A release that adds a tool or grows a
- * description trims elsewhere, or raises this in a change the changelog explains.
+ * (58,992), as the 450-word bound holds the instructions, and raised at 1.4.0, whose four tools
+ * took it to 67,750. A release that adds a tool or grows a description trims elsewhere, or raises
+ * this in a change the changelog explains.
  */
-const TOOL_LIST_CHAR_LIMIT = 60_000
+const TOOL_LIST_CHAR_LIMIT = 68_000
 
 function toolListSize(
   tools: ReadonlyArray<{ name: string; description?: string | undefined; inputSchema: unknown }>
@@ -120,7 +126,7 @@ describe('MCP server', () => {
       const server = createMcpServer(fakeRuntime())
 
       expect(server).toBeInstanceOf(McpServer)
-      expect(registerTool.mock.calls.map(call => call[0])).toEqual(TOOL_NAMES)
+      expect(registerTool.mock.calls.map(call => call[0])).toEqual(LISTED_TOOL_NAMES)
     } finally {
       registerTool.mockRestore()
     }
@@ -130,7 +136,7 @@ describe('MCP server', () => {
     const { server, client } = await connectedPair()
     const result = await client.listTools()
 
-    expect(result.tools.map(tool => tool.name)).toEqual(TOOL_NAMES)
+    expect(result.tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
     // Parameter descriptions survive the schema conversion the SDK performs.
     expect(result.tools.find(tool => tool.name === 'list_projects')?.inputSchema.properties?.query).toMatchObject({
       description: 'Case-insensitive substring of the project name',
@@ -217,12 +223,45 @@ describe('MCP server', () => {
       'stop_compile',
       'get_compile_log',
       'download_compile_output',
+      'inspect_build',
     ])
     await expect(
       client.callTool({ name: 'manage_tags', arguments: { action: 'create', name: 'x' } })
     ).rejects.toMatchObject({
       code: -32602,
     })
+    await client.close()
+    await server.close()
+  })
+
+  test('OVERLEAF_TOOLSETS offers only the prompts whose tools are all offered', async () => {
+    const toolNames = async (client: Client) => (await client.listTools()).tools.map(tool => tool.name)
+    for (const toolsets of [
+      ['review'],
+      ['account', 'files', 'review'],
+      ['account', 'projects', 'files', 'sync', 'compile'],
+    ]) {
+      const { server, client } = await connectedPair({
+        toolsets: readConfig({ OVERLEAF_TOOLSETS: toolsets.join(',') }).toolsets,
+      })
+      const offered = await toolNames(client)
+      const expected = WORKFLOW_PROMPTS.filter(prompt => promptTools(prompt).every(tool => offered.includes(tool)))
+      const listed = await client.listPrompts().then(
+        result => result.prompts.map(prompt => prompt.name),
+        () => []
+      )
+      expect(listed, toolsets.join(',')).toEqual(expected.map(prompt => prompt.name))
+      await client.close()
+      await server.close()
+    }
+    // The review group alone lacks list_projects, which every workflow starts from.
+    const { server, client } = await connectedPair({ toolsets: ['review'] })
+    expect(
+      await client.listPrompts().then(
+        result => result.prompts,
+        () => []
+      )
+    ).toEqual([])
     await client.close()
     await server.close()
   })
@@ -407,6 +446,7 @@ describe('MCP server', () => {
       'confirmCount',
       'NOT_FOUND',
       'AUTH_EXPIRED',
+      'sign_in',
     ]) {
       expect(instructions).toContain(term)
     }
@@ -437,7 +477,7 @@ describe('protocol eras', () => {
       expect(client.getNegotiatedProtocolVersion()).toBe(version)
       expect(client.getDiscoverResult()).toBeUndefined()
       expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
-      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(TOOL_NAMES)
+      expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
       await client.close()
       await connection.close()
     }
@@ -471,7 +511,7 @@ describe('protocol eras', () => {
     await peer.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
     const listed = await request(2, 'tools/list', {})
     const tools = listed.result?.tools as Array<{ name: string }>
-    expect(tools.map(tool => tool.name)).toEqual(TOOL_NAMES)
+    expect(tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
     await peer.close()
     await connection.close()
   })
@@ -489,7 +529,52 @@ describe('protocol eras', () => {
     expect(client.getDiscoverResult()?.instructions).toBe(SERVER_INSTRUCTIONS)
     expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
     expect((await client.discover()).instructions).toBe(SERVER_INSTRUCTIONS)
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(TOOL_NAMES)
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
+    await client.close()
+    await connection.close()
+  })
+
+  test.each([
+    ['2025-11-25 (initialize)', { supportedProtocolVersions: ['2025-11-25'] }],
+    ['2026-07-28 (server/discover)', { versionNegotiation: { mode: { pin: '2026-07-28' as const } } }],
+  ])('lists the workflow prompts and fills in their arguments for a %s client', async (_era, options) => {
+    const { clientTransport, connection } = served()
+    const client = new Client({ name: 'prompt-client', version: '1.0.0' }, options)
+    await client.connect(clientTransport)
+
+    const { prompts } = await client.listPrompts()
+    expect(prompts.map(prompt => prompt.name)).toEqual(WORKFLOW_PROMPTS.map(prompt => prompt.name))
+    for (const prompt of WORKFLOW_PROMPTS) {
+      const listed = prompts.find(entry => entry.name === prompt.name)!
+      expect(listed.description).toBe(prompt.description)
+      expect(listed.arguments?.map(argument => argument.name)).toEqual(prompt.arguments.map(argument => argument.name))
+
+      const args = Object.fromEntries(prompt.arguments.map(argument => [argument.name, `given-${argument.name}`]))
+      const got = await client.getPrompt({ name: prompt.name, arguments: args })
+      expect(got.messages).toHaveLength(1)
+      const [message] = got.messages
+      expect(message!.role).toBe('user')
+      expect(message!.content).toEqual({ type: 'text', text: renderWorkflowPrompt(prompt, args) })
+      for (const argument of prompt.arguments) {
+        expect((message!.content as { text: string }).text).toContain(`"given-${argument.name}"`)
+      }
+
+      // Every argument is optional, so a client may send none at all.
+      const bare = await client.getPrompt({ name: prompt.name })
+      expect(bare.messages[0]!.content).toEqual({ type: 'text', text: renderWorkflowPrompt(prompt, {}) })
+    }
+    // tools/list is unchanged by the prompts.
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
+    await client.close()
+    await connection.close()
+  })
+
+  test('refuses a prompt argument the prompt does not take', async () => {
+    const { clientTransport, connection } = served()
+    const client = new Client({ name: 'prompt-client', version: '1.0.0' })
+    await client.connect(clientTransport)
+    const [prompt] = WORKFLOW_PROMPTS
+    await expect(client.getPrompt({ name: prompt!.name, arguments: { notAnArgument: 'x' } })).rejects.toThrow()
     await client.close()
     await connection.close()
   })
@@ -670,7 +755,7 @@ describe('stdio lifecycle', () => {
     expect(client.getNegotiatedProtocolVersion()).toBe(version)
     expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS)
     if (era === 'modern') expect((await client.discover()).instructions).toBe(SERVER_INSTRUCTIONS)
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(TOOL_NAMES)
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(LISTED_TOOL_NAMES)
     await client.close()
 
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0))

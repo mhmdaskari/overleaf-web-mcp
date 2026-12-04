@@ -7,6 +7,7 @@ import { Cookie, CookieJar } from 'tough-cookie'
 import { McpError } from '../core/errors.js'
 import { CdpClient } from './cdp.js'
 import { chromeLaunchArguments, findChromeExecutable, readDevToolsEndpoint } from './chrome.js'
+import { chromeEnvironment } from './display.js'
 
 export interface BrowserProcess {
   exitCode: number | null
@@ -35,11 +36,15 @@ export interface BrowserLoginOptions {
   browserPath?: string
   timeoutMs: number
   onStatus?: (message: string) => void
+  /** Stops the wait and closes the window; the capture rejects with the signal's reason. */
+  signal?: AbortSignal
 }
 
 export interface BrowserLoginDependencies {
   findChrome?: (explicitPath?: string) => Promise<string>
-  spawnChrome?: (executable: string, args: string[]) => BrowserProcess
+  /** The environment Chrome starts with; on Linux it names the desktop display. */
+  browserEnvironment?: () => Promise<NodeJS.ProcessEnv>
+  spawnChrome?: (executable: string, args: string[], env: NodeJS.ProcessEnv) => BrowserProcess
   readEndpoint?: (profileDir: string, timeoutMs?: number) => Promise<string>
   connectCdp?: (url: string) => Promise<CdpTransport>
   sleep?: (ms: number) => Promise<void>
@@ -84,20 +89,27 @@ export async function captureBrowserSession(
   const findChrome = dependencies.findChrome ?? findChromeExecutable
   const spawnChrome =
     dependencies.spawnChrome ??
-    ((executable: string, args: string[]) => spawn(executable, args, { stdio: 'ignore', detached: false }))
+    ((executable: string, args: string[], env: NodeJS.ProcessEnv) =>
+      spawn(executable, args, { env, stdio: 'ignore', detached: false }))
+  const browserEnvironment = dependencies.browserEnvironment ?? (async () => await chromeEnvironment())
   const readEndpoint = dependencies.readEndpoint ?? readDevToolsEndpoint
   const connectCdp = dependencies.connectCdp ?? (async (url: string) => await CdpClient.connect(url))
   const sleep = dependencies.sleep ?? (async (ms: number) => await new Promise(resolve => setTimeout(resolve, ms)))
   const now = dependencies.now ?? Date.now
   const baseUrl = new URL(options.baseUrl)
+  const stopIfAborted = (): void => {
+    if (options.signal?.aborted) throw options.signal.reason ?? new McpError('TIMEOUT', 'The sign-in was stopped.')
+  }
 
+  stopIfAborted()
   // A dedicated profile avoids exposing or modifying the user's everyday browser session.
   await mkdir(options.browserProfileDir, { recursive: true, mode: 0o700 })
   // Chrome may leave this discovery file behind after an unclean exit.
   await rm(join(options.browserProfileDir, 'DevToolsActivePort'), { force: true })
   const executable = await findChrome(options.browserPath)
+  const env = await browserEnvironment()
   options.onStatus?.('Opening a dedicated Chrome window for Overleaf login...')
-  const browser = spawnChrome(executable, chromeLaunchArguments(options.browserProfileDir))
+  const browser = spawnChrome(executable, chromeLaunchArguments(options.browserProfileDir), env)
   let cdp: CdpTransport | undefined
   try {
     const endpoint = await readEndpoint(options.browserProfileDir, 10_000)
@@ -118,6 +130,7 @@ export async function captureBrowserSession(
 
     const deadline = now() + options.timeoutMs
     while (now() < deadline) {
+      stopIfAborted()
       if (browser.exitCode !== null || cdp.closed) {
         throw new McpError('AUTH_EXPIRED', 'Chrome closed before Overleaf login completed.')
       }
@@ -153,10 +166,12 @@ export async function captureBrowserSession(
         }
       } catch (error) {
         if (error instanceof McpError && error.code === 'AUTH_EXPIRED') throw error
+        if (options.signal?.aborted) throw error
         // Navigation briefly destroys the execution context; polling resumes after the redirect.
       }
       await sleep(500)
     }
+    stopIfAborted()
     throw new McpError(
       'TIMEOUT',
       `Overleaf login did not complete within ${Math.round(options.timeoutMs / 1000)} seconds.`

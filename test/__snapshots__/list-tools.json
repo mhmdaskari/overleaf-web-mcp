@@ -52,6 +52,70 @@
     }
   },
   {
+    "name": "sign_in",
+    "description": "Open a browser window on the user's computer for them to sign in to Overleaf, and save the session, as the login command does. Call it only when the user agrees. A session that already works is returned at once and nothing opens. It waits up to 40 seconds: status waiting means the user is still signing in, so call it again only after they say they have finished. After a failure, ask the user before calling it again. Needs Google Chrome, Chromium, Brave, or Microsoft Edge.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "authenticated": {
+          "type": "boolean",
+          "const": true
+        },
+        "baseUrl": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "projectCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sessionExpiresAt": {
+          "type": "string"
+        },
+        "permissionsUnchecked": {
+          "type": "boolean"
+        },
+        "warning": {
+          "type": "string"
+        },
+        "socketPresenceNotice": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "signed_in",
+            "waiting"
+          ]
+        },
+        "alreadySignedIn": {
+          "type": "boolean"
+        },
+        "deadline": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "list_projects",
     "description": "List the projects the account can access, newest first by default. Archived and trashed projects are hidden unless includeArchived or includeTrashed is set. Returns projects with id, name, accessLevel, lastUpdated, archived, and trashed, plus totalMatched (before limit) and totalProjects (everything the account can access). includeTags adds each project's tags ({ id, name }) and tags, every tag of the account with its id, name, color, and projectCount, empty ones included; use these ids with manage_tags. tag lists only the projects in the tag with that exact name; an unknown name is NOT_FOUND. Tags are the dashboard's own labels for this account; collaborators do not see them.",
     "inputSchema": {
@@ -3014,6 +3078,226 @@
     }
   },
   {
+    "name": "check_references",
+    "description": "Find broken cross-references and citations without compiling. Walks the manuscript from rootFilePath, or the project's root document, through its include directives as get_full_document does, and reads the .bib files named by \\bibliography (.bib added) or \\addbibresource, resolved from the project root, uploaded or linked ones (from a reference manager) included. It collects \\label keys; the keys of \\ref, \\eqref, \\pageref, \\autoref, \\nameref, \\cref, \\Cref, \\vref, and their relatives, comma-separated lists split; and the keys of \\cite and the natbib and biblatex citation commands, checked against .bib entries and \\bibitem keys. Returns rootFilePath; undefinedReferences and undefinedCitations, each use of a key nothing defines (undefinedCitations is empty and citationsChecked false when a named bibliography could not be read); unusedLabels, labels nothing refers to; unusedBibEntries, entries nothing cites (none when \\nocite{*} is used); duplicateLabels, every definition of a key defined more than once; each a list of { key, filePath, line } (1-based), at most 500 per list, with truncated true when one was cut; filesRead; and unresolved, as get_full_document reports it, plus bibliography files that are missing (missing) or named by a macro (macro_argument). It reads source text, not TeX: % comments and verbatim text are skipped, but keys built by macros, labels defined inside custom commands or packages, cross-document references, and conditionals are not understood, so a result is a prompt to look, not proof. A compile remains the authority. Errors are those of get_full_document.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Overleaf project ID"
+        },
+        "rootFilePath": {
+          "description": "Document to start from; defaults to the root document configured in Overleaf",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "projectId"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "rootFilePath": {
+          "type": "string"
+        },
+        "undefinedReferences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "filePath",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "undefinedCitations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "filePath",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unusedLabels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "filePath",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unusedBibEntries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "filePath",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "duplicateLabels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "key",
+              "filePath",
+              "line"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "citationsChecked": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "filesRead": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "target": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "missing",
+                  "binary_file",
+                  "macro_argument",
+                  "excluded_by_includeonly"
+                ]
+              }
+            },
+            "required": [
+              "file",
+              "line",
+              "target",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "rootFilePath",
+        "undefinedReferences",
+        "undefinedCitations",
+        "unusedLabels",
+        "unusedBibEntries",
+        "duplicateLabels",
+        "citationsChecked",
+        "truncated",
+        "filesRead",
+        "unresolved"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
     "name": "compile_project",
     "description": "Compile a project and report on the build from its logs. Omit rootFilePath to build the root document configured in Overleaf, which is what the web UI's Recompile button uses; pass it to build a different document for this call only. Check summary.builtCleanly, not status: Overleaf reports status \"success\" whenever a PDF came out, even when LaTeX hit errors along the way. builtCleanly is true only when a PDF was produced, output.log was read, and it reports no error. summary lists the first 20 errors and warnings as { file?, line?, message } (errorCount and warningCount count all of them), undefined references and citations, missing files, pageCount, and pdfSizeBytes; messages never quote the document. A LaTeX error that stopped the build returns status \"failure\" with the same summary rather than an error. outputFiles is Overleaf's listing, less an output.blg and output.bbl left over from an earlier build when BibTeX did not run for this one. buildRef names this build to get_compile_log and download_compile_output, also in a later process. stopOnFirstError gives a short log holding the one error that matters; draft skips images for faster text-only builds. Compiles spend the account's compile allowance, so read the summary instead of recompiling. Errors: COMPILE_RATE_LIMITED (Overleaf ran nothing; wait details.retryAfterMs when given, then compile once more), COMPILE_UNAVAILABLE (try later), COMPILE_TIMEOUT (the build hit the time limit; details.buildRef, when present, reaches its partial log), COMPILE_FAILED (no build to report on), and TIMEOUT (the request timed out while Overleaf may still be compiling; it is not retried).",
     "inputSchema": {
@@ -3434,6 +3718,220 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false
+    }
+  },
+  {
+    "name": "inspect_build",
+    "description": "Map between a build's PDF and its source with SyncTeX, or count words, without reading any text. source_to_pdf takes filePath, a 1-based line, and an optional column, and returns positions where that line lands: { page, h, v, width, height }, in PDF points (1/72 inch) from the page's top-left corner, v at the box's baseline. SyncTeX answers for a line with no output of its own, such as a comment, with the nearest output. pdf_to_source takes a 1-based page and a point h, v measured the same way, and returns locations { filePath, line, column } of the source that produced it. Both read the build buildRef names, from compile_project in this process or another, or else the latest build of this project in this process (NO_BUILD when there is none); a build Overleaf no longer keeps is BUILD_NOT_FOUND: compile again. word_count runs texcount over the current sources from filePath, or the project's root document, through its includes, with no compile and no build needed, and returns rootFilePath and wordCount: textWords, headWords (in headings), outsideWords (in captions and other text outside the body), totalWords (their sum, as texcount sums them), headers, floats, mathInline, mathDisplay, and errors (texcount's parse errors). An answer in an unknown shape is PROTOCOL_UNSUPPORTED.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Overleaf project ID"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "source_to_pdf",
+            "pdf_to_source",
+            "word_count"
+          ]
+        },
+        "buildRef": {
+          "description": "The build to read, from compile_project; defaults to the latest one",
+          "type": "string",
+          "minLength": 1
+        },
+        "filePath": {
+          "description": "source_to_pdf: the source file; word_count: the document to count from, the root by default",
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "description": "source_to_pdf: 1-based line",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "column": {
+          "description": "source_to_pdf: column on the line; default 0",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "page": {
+          "description": "pdf_to_source: 1-based page",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "h": {
+          "description": "pdf_to_source: points from the left edge",
+          "type": "number",
+          "minimum": 0
+        },
+        "v": {
+          "description": "pdf_to_source: points from the top edge",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "projectId",
+        "action"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "source_to_pdf",
+            "pdf_to_source",
+            "word_count"
+          ]
+        },
+        "buildId": {
+          "type": "string"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "h": {
+                "type": "number"
+              },
+              "v": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "h",
+              "v",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "filePath": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "column": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "filePath",
+              "line",
+              "column"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rootFilePath": {
+          "type": "string"
+        },
+        "wordCount": {
+          "type": "object",
+          "properties": {
+            "textWords": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "headWords": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "outsideWords": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "totalWords": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "headers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "floats": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "mathInline": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "mathDisplay": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "errors": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "textWords",
+            "headWords",
+            "outsideWords",
+            "totalWords",
+            "headers",
+            "floats",
+            "mathInline",
+            "mathDisplay",
+            "errors"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
     }
   },
   {
@@ -4639,6 +5137,211 @@
     },
     "annotations": {
       "readOnlyHint": true
+    }
+  },
+  {
+    "name": "read_file_version",
+    "description": "Read the text a document held at an earlier project version, from Overleaf's history; nothing changes. Pass version (from monitor_project_history: an update's toVersion is the version after it, its fromVersion the one before) or labelId (a label from monitor_project_history or manage_history). filePath is the path the document had at that version. Returns filePath, version, content (LF-normalized), and newline \"LF\", with no revision: to put the text back, use manage_history restore_file, or write it with write_file against a fresh read_file revision. A path the version lacks, or an unknown labelId, is NOT_FOUND; a binary file is INVALID_ARGUMENT with details.kind binary_file, and a version past the current one INVALID_ARGUMENT with details.kind version_ahead.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Overleaf project ID"
+        },
+        "filePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Project-relative path using forward slashes"
+        },
+        "version": {
+          "description": "Project version to read; or pass labelId",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "labelId": {
+          "description": "Label whose version to read; or pass version",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "projectId",
+        "filePath"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "filePath": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "content": {
+          "type": "string"
+        },
+        "newline": {
+          "type": "string",
+          "const": "LF"
+        }
+      },
+      "required": [
+        "filePath",
+        "version",
+        "content",
+        "newline"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "manage_history",
+    "description": "Label the project's current version as a checkpoint, or restore one document to an earlier version. create_label takes comment, 1 to 1000 characters, and labels the version current just before the call; create one before a large edit, so the version before it can be found again. It returns label { id, comment, version, createdAt } and verified (the label was read back). restore_file takes filePath, version or labelId, and confirmPath equal to filePath, else CONFIRMATION_MISMATCH and nothing is sent. filePath is the path the document had at that version; one the version lacks is NOT_FOUND, and a binary file INVALID_ARGUMENT with details.kind binary_file, before anything is sent. Overleaf deletes the live file and creates a new document with that version's text, tracked changes, and comments, so changes and comments made since are gone, comment threads get new ids, the document gets a new docId, and every revision of the old one stops working; a root document stays the root. It returns filePath, version, docId, previousDocId (null when nothing was at the path), the new document's revision, protocol, trackChangesActive, and contentMatches (its text equals what read_file_version reads). Nothing is retried: a lost or failed answer is read back, giving recoveredAfterTimeout: true when it applied, REMOTE_ERROR with details.outcome not_applied when Overleaf failed it and nothing changed, and otherwise OUTCOME_UNKNOWN: read the history or the tree before acting again.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Overleaf project ID"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "create_label",
+            "restore_file"
+          ]
+        },
+        "comment": {
+          "description": "create_label: what the checkpoint marks",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "filePath": {
+          "description": "restore_file: the document, as named at that version",
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "description": "restore_file: the version to restore; or pass labelId",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "labelId": {
+          "description": "restore_file: the label whose version to restore",
+          "type": "string",
+          "minLength": 1
+        },
+        "confirmPath": {
+          "description": "restore_file: must equal filePath",
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId",
+        "action"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema"
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "create_label",
+            "restore_file"
+          ]
+        },
+        "label": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "comment": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "createdAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "comment",
+            "version",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        },
+        "verified": {
+          "type": "boolean"
+        },
+        "filePath": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "docId": {
+          "type": "string"
+        },
+        "previousDocId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "revision": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "sharejs",
+            "history-ot"
+          ]
+        },
+        "trackChangesActive": {
+          "type": "boolean"
+        },
+        "contentMatches": {
+          "type": "boolean"
+        },
+        "recoveredAfterTimeout": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false
     }
   }
 ]

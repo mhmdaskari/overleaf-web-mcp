@@ -4,6 +4,7 @@ import { DEFAULT_PROJECT_LIMIT, MAX_PROJECT_LIMIT } from '../overleaf/account.js
 import { DEFAULT_LOG_TAIL, MAX_ERROR_LINES, MAX_LOG_CHARS, MAX_LOG_TAIL } from '../overleaf/compile.js'
 import { MAX_LOG_ENTRIES, MAX_MESSAGE_LENGTH } from '../overleaf/compile-log.js'
 import { DEFAULT_INCLUDE_DEPTH, MAX_FLATTENED_LENGTH, MAX_INCLUDE_DEPTH, MAX_INCLUDE_VISITS } from '../core/includes.js'
+import { MAX_REFERENCE_FINDINGS } from '../core/references.js'
 import { SECTION_COMMANDS } from '../core/sections.js'
 import { COMPILERS, DEFAULT_ZIP_DOWNLOAD_TIMEOUT_MS } from '../overleaf/projects.js'
 import {
@@ -13,6 +14,7 @@ import {
   MAX_SEARCH_QUERY_LENGTH,
   SEARCH_PREVIEW_CHARS,
 } from '../overleaf/search.js'
+import { MAX_LABEL_COMMENT_LENGTH } from '../overleaf/history.js'
 import { BATCH_UPLOAD_LIMIT } from '../overleaf/sync.js'
 import { MAX_TAG_NAME_LENGTH, MAX_TAG_PROJECT_IDS, TAG_COLOR_PATTERN } from '../overleaf/tags.js'
 import {
@@ -25,6 +27,8 @@ import {
 import { MAX_TEXT_EDITS } from '../core/text-edits.js'
 import type { Effect } from './effects.js'
 import { ERROR_CODES } from './error-codes.js'
+import { assertInspectBuild } from './build-input.js'
+import { assertHistoryAction, assertOneVersion } from './history-input.js'
 import { assertOneTextSource } from './text-source.js'
 import type { Toolset } from './toolsets.js'
 
@@ -58,10 +62,12 @@ export const OPERATION_NAMES = [
   'get_sections',
   'get_section_content',
   'write_section',
+  'check_references',
   'compile_project',
   'stop_compile',
   'get_compile_log',
   'download_compile_output',
+  'inspect_build',
   'list_comments',
   'reply_to_comment',
   'add_comment',
@@ -69,6 +75,8 @@ export const OPERATION_NAMES = [
   'list_tracked_changes',
   'manage_tracked_changes',
   'monitor_project_history',
+  'read_file_version',
+  'manage_history',
 ] as const
 
 export type OperationName = (typeof OPERATION_NAMES)[number]
@@ -185,6 +193,12 @@ const unresolvedIncludeSchema = z.object({
   reason: z.enum(['missing', 'binary_file', 'macro_argument', 'excluded_by_includeonly']),
 })
 
+const referenceSiteSchema = z.object({
+  key: z.string(),
+  filePath: z.string(),
+  line: z.number().int().positive(),
+})
+
 const followIncludes = z
   .boolean()
   .default(false)
@@ -270,6 +284,9 @@ const trackedChangeSchema = z.object({
 const projectActionSchema = z.enum(['rename', 'trash', 'restore', 'archive', 'unarchive', 'delete'])
 
 const historyVersion = z.number().int().nonnegative()
+const inspectBuildActionSchema = z.enum(['source_to_pdf', 'pdf_to_source', 'word_count'])
+const wordCountValue = z.number().int().nonnegative()
+const historyActionSchema = z.enum(['create_label', 'restore_file'])
 
 const historyProjectOperationSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('add'), atVersion: historyVersion, path: z.string() }),
@@ -980,6 +997,30 @@ export const OPERATIONS = {
     effects: ['overleaf-read', 'overleaf-write'],
     toolset: 'sections',
   },
+  check_references: {
+    description: `Find broken cross-references and citations without compiling. Walks the manuscript from rootFilePath, or the project's root document, through its include directives as get_full_document does, and reads the .bib files named by \\bibliography (.bib added) or \\addbibresource, resolved from the project root, uploaded or linked ones (from a reference manager) included. It collects \\label keys; the keys of \\ref, \\eqref, \\pageref, \\autoref, \\nameref, \\cref, \\Cref, \\vref, and their relatives, comma-separated lists split; and the keys of \\cite and the natbib and biblatex citation commands, checked against .bib entries and \\bibitem keys. Returns rootFilePath; undefinedReferences and undefinedCitations, each use of a key nothing defines (undefinedCitations is empty and citationsChecked false when a named bibliography could not be read); unusedLabels, labels nothing refers to; unusedBibEntries, entries nothing cites (none when \\nocite{*} is used); duplicateLabels, every definition of a key defined more than once; each a list of { key, filePath, line } (1-based), at most ${MAX_REFERENCE_FINDINGS} per list, with truncated true when one was cut; filesRead; and unresolved, as get_full_document reports it, plus bibliography files that are missing (missing) or named by a macro (macro_argument). It reads source text, not TeX: % comments and verbatim text are skipped, but keys built by macros, labels defined inside custom commands or packages, cross-document references, and conditionals are not understood, so a result is a prompt to look, not proof. A compile remains the authority. Errors are those of get_full_document.`,
+    inputSchema: z.object({
+      projectId,
+      rootFilePath: filePath
+        .optional()
+        .describe('Document to start from; defaults to the root document configured in Overleaf'),
+    }),
+    outputSchema: z.object({
+      rootFilePath: z.string(),
+      undefinedReferences: z.array(referenceSiteSchema),
+      undefinedCitations: z.array(referenceSiteSchema),
+      unusedLabels: z.array(referenceSiteSchema),
+      unusedBibEntries: z.array(referenceSiteSchema),
+      duplicateLabels: z.array(referenceSiteSchema),
+      citationsChecked: z.boolean(),
+      truncated: z.boolean(),
+      filesRead: z.array(z.string()),
+      unresolved: z.array(unresolvedIncludeSchema),
+    }),
+    annotations: { readOnlyHint: true },
+    effects: ['overleaf-read'],
+    toolset: 'sections',
+  },
   compile_project: {
     description: `Compile a project and report on the build from its logs. Omit rootFilePath to build the root document configured in Overleaf, which is what the web UI's Recompile button uses; pass it to build a different document for this call only. Check summary.builtCleanly, not status: Overleaf reports status "success" whenever a PDF came out, even when LaTeX hit errors along the way. builtCleanly is true only when a PDF was produced, output.log was read, and it reports no error. summary lists the first ${MAX_LOG_ENTRIES} errors and warnings as { file?, line?, message } (errorCount and warningCount count all of them), undefined references and citations, missing files, pageCount, and pdfSizeBytes; messages never quote the document. A LaTeX error that stopped the build returns status "failure" with the same summary rather than an error. outputFiles is Overleaf's listing, less an output.blg and output.bbl left over from an earlier build when BibTeX did not run for this one. buildRef names this build to get_compile_log and download_compile_output, also in a later process. stopOnFirstError gives a short log holding the one error that matters; draft skips images for faster text-only builds. Compiles spend the account's compile allowance, so read the summary instead of recompiling. Errors: COMPILE_RATE_LIMITED (Overleaf ran nothing; wait details.retryAfterMs when given, then compile once more), COMPILE_UNAVAILABLE (try later), COMPILE_TIMEOUT (the build hit the time limit; details.buildRef, when present, reaches its partial log), COMPILE_FAILED (no build to report on), and TIMEOUT (the request timed out while Overleaf may still be compiling; it is not retried).`,
     inputSchema: z.object({
@@ -1085,6 +1126,63 @@ export const OPERATIONS = {
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     effects: ['overleaf-read', 'local-write'],
     toolset: 'compile',
+  },
+  inspect_build: {
+    description:
+      "Map between a build's PDF and its source with SyncTeX, or count words, without reading any text. source_to_pdf takes filePath, a 1-based line, and an optional column, and returns positions where that line lands: { page, h, v, width, height }, in PDF points (1/72 inch) from the page's top-left corner, v at the box's baseline. SyncTeX answers for a line with no output of its own, such as a comment, with the nearest output. pdf_to_source takes a 1-based page and a point h, v measured the same way, and returns locations { filePath, line, column } of the source that produced it. Both read the build buildRef names, from compile_project in this process or another, or else the latest build of this project in this process (NO_BUILD when there is none); a build Overleaf no longer keeps is BUILD_NOT_FOUND: compile again. word_count runs texcount over the current sources from filePath, or the project's root document, through its includes, with no compile and no build needed, and returns rootFilePath and wordCount: textWords, headWords (in headings), outsideWords (in captions and other text outside the body), totalWords (their sum, as texcount sums them), headers, floats, mathInline, mathDisplay, and errors (texcount's parse errors). An answer in an unknown shape is PROTOCOL_UNSUPPORTED.",
+    inputSchema: z.object({
+      projectId,
+      action: inspectBuildActionSchema,
+      buildRef: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('The build to read, from compile_project; defaults to the latest one'),
+      filePath: filePath
+        .optional()
+        .describe('source_to_pdf: the source file; word_count: the document to count from, the root by default'),
+      line: z.number().int().positive().optional().describe('source_to_pdf: 1-based line'),
+      column: z.number().int().nonnegative().optional().describe('source_to_pdf: column on the line; default 0'),
+      page: z.number().int().positive().optional().describe('pdf_to_source: 1-based page'),
+      h: z.number().finite().nonnegative().optional().describe('pdf_to_source: points from the left edge'),
+      v: z.number().finite().nonnegative().optional().describe('pdf_to_source: points from the top edge'),
+    }),
+    outputSchema: z.object({
+      action: inspectBuildActionSchema,
+      buildId: z.string().optional(),
+      positions: z
+        .array(
+          z.object({
+            page: z.number().int().positive(),
+            h: z.number(),
+            v: z.number(),
+            width: z.number(),
+            height: z.number(),
+          })
+        )
+        .optional(),
+      locations: z
+        .array(z.object({ filePath: z.string(), line: z.number().int().nonnegative(), column: z.number().int() }))
+        .optional(),
+      rootFilePath: z.string().optional(),
+      wordCount: z
+        .object({
+          textWords: wordCountValue,
+          headWords: wordCountValue,
+          outsideWords: wordCountValue,
+          totalWords: wordCountValue,
+          headers: wordCountValue,
+          floats: wordCountValue,
+          mathInline: wordCountValue,
+          mathDisplay: wordCountValue,
+          errors: wordCountValue,
+        })
+        .optional(),
+    }),
+    annotations: { readOnlyHint: true },
+    effects: ['overleaf-read'],
+    toolset: 'compile',
+    checkInput: assertInspectBuild,
   },
   list_comments: {
     description:
@@ -1274,6 +1372,63 @@ export const OPERATIONS = {
     annotations: { readOnlyHint: true },
     effects: ['overleaf-read'],
     toolset: 'history',
+  },
+  read_file_version: {
+    description:
+      'Read the text a document held at an earlier project version, from Overleaf\'s history; nothing changes. Pass version (from monitor_project_history: an update\'s toVersion is the version after it, its fromVersion the one before) or labelId (a label from monitor_project_history or manage_history). filePath is the path the document had at that version. Returns filePath, version, content (LF-normalized), and newline "LF", with no revision: to put the text back, use manage_history restore_file, or write it with write_file against a fresh read_file revision. A path the version lacks, or an unknown labelId, is NOT_FOUND; a binary file is INVALID_ARGUMENT with details.kind binary_file, and a version past the current one INVALID_ARGUMENT with details.kind version_ahead.',
+    inputSchema: z.object({
+      projectId,
+      filePath,
+      version: historyVersion.optional().describe('Project version to read; or pass labelId'),
+      labelId: z.string().min(1).optional().describe('Label whose version to read; or pass version'),
+    }),
+    outputSchema: z.object({
+      filePath: z.string(),
+      version: historyVersion,
+      content: z.string(),
+      newline: z.literal('LF'),
+    }),
+    annotations: { readOnlyHint: true },
+    effects: ['overleaf-read'],
+    toolset: 'history',
+    checkInput: assertOneVersion,
+  },
+  manage_history: {
+    description: `Label the project's current version as a checkpoint, or restore one document to an earlier version. create_label takes comment, 1 to ${MAX_LABEL_COMMENT_LENGTH} characters, and labels the version current just before the call; create one before a large edit, so the version before it can be found again. It returns label { id, comment, version, createdAt } and verified (the label was read back). restore_file takes filePath, version or labelId, and confirmPath equal to filePath, else CONFIRMATION_MISMATCH and nothing is sent. filePath is the path the document had at that version; one the version lacks is NOT_FOUND, and a binary file INVALID_ARGUMENT with details.kind binary_file, before anything is sent. Overleaf deletes the live file and creates a new document with that version's text, tracked changes, and comments, so changes and comments made since are gone, comment threads get new ids, the document gets a new docId, and every revision of the old one stops working; a root document stays the root. It returns filePath, version, docId, previousDocId (null when nothing was at the path), the new document's revision, protocol, trackChangesActive, and contentMatches (its text equals what read_file_version reads). Nothing is retried: a lost or failed answer is read back, giving recoveredAfterTimeout: true when it applied, REMOTE_ERROR with details.outcome not_applied when Overleaf failed it and nothing changed, and otherwise OUTCOME_UNKNOWN: read the history or the tree before acting again.`,
+    inputSchema: z.object({
+      projectId,
+      action: historyActionSchema,
+      comment: z
+        .string()
+        .min(1)
+        .max(MAX_LABEL_COMMENT_LENGTH)
+        .optional()
+        .describe('create_label: what the checkpoint marks'),
+      filePath: filePath.optional().describe('restore_file: the document, as named at that version'),
+      version: historyVersion.optional().describe('restore_file: the version to restore; or pass labelId'),
+      labelId: z.string().min(1).optional().describe('restore_file: the label whose version to restore'),
+      confirmPath: z.string().optional().describe('restore_file: must equal filePath'),
+    }),
+    outputSchema: z.object({
+      action: historyActionSchema,
+      label: z
+        .object({ id: z.string(), comment: z.string(), version: historyVersion, createdAt: z.string() })
+        .optional(),
+      verified: z.boolean().optional(),
+      filePath: z.string().optional(),
+      version: historyVersion.optional(),
+      docId: z.string().optional(),
+      previousDocId: z.string().nullable().optional(),
+      revision: z.string().optional(),
+      protocol: otProtocolSchema.optional(),
+      trackChangesActive: z.boolean().optional(),
+      contentMatches: z.boolean().optional(),
+      recoveredAfterTimeout: z.literal(true).optional(),
+    }),
+    annotations: { destructiveHint: true, idempotentHint: false },
+    effects: ['overleaf-write', 'overleaf-read', 'overleaf-delete'],
+    toolset: 'history',
+    checkInput: assertHistoryAction,
   },
 } as const satisfies Record<OperationName, OperationContract>
 

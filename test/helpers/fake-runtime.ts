@@ -37,6 +37,7 @@ export function fakeServiceRuntime() {
       getSections: resolved(OUTPUTS.get_sections),
       getSectionContent: resolved(OUTPUTS.get_section_content),
       writeSection: resolved(OUTPUTS.write_section),
+      checkReferences: resolved(OUTPUTS.check_references),
     },
     compile: {
       compileProject: resolved(OUTPUTS.compile_project),
@@ -44,6 +45,7 @@ export function fakeServiceRuntime() {
       getCompileLog: resolved(OUTPUTS.get_compile_log),
       downloadCompileOutput: resolved(OUTPUTS.download_compile_output),
       readCompileOutput: resolved({}),
+      inspectBuild: resolved(OUTPUTS.inspect_build),
     },
     comments: {
       listComments: resolved(OUTPUTS.list_comments),
@@ -55,7 +57,12 @@ export function fakeServiceRuntime() {
       listTrackedChanges: resolved(OUTPUTS.list_tracked_changes),
       manageTrackedChanges: resolved(OUTPUTS.manage_tracked_changes),
     },
-    history: { monitorProjectHistory: resolved(OUTPUTS.monitor_project_history) },
+    history: {
+      monitorProjectHistory: resolved(OUTPUTS.monitor_project_history),
+      createLabel: resolved(OUTPUTS.manage_history),
+      readFileVersion: resolved(OUTPUTS.read_file_version),
+      restoreFile: resolved(OUTPUTS.manage_history),
+    },
     tags: { manageTags: resolved(OUTPUTS.manage_tags) },
     search: { searchProject: resolved(OUTPUTS.search_project) },
     sync: {

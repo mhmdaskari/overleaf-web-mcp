@@ -17,7 +17,7 @@
   <a href="https://www.npmjs.com/package/overleaf-web-mcp"><img alt="Total npm installs" src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmhmdaskari%2Foverleaf-web-mcp%2Fbadges%2Fnpm-downloads.json&amp;style=flat-square&amp;label=installs"></a>
   <a href="https://github.com/mhmdaskari/overleaf-web-mcp/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/mhmdaskari/overleaf-web-mcp/ci.yml?branch=main&amp;style=flat-square&amp;logo=githubactions&amp;logoColor=white&amp;label=CI"></a>
   <img alt="Node.js 20 or newer" src="https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white">
-  <a href="#tools"><img alt="36 MCP tools" src="https://img.shields.io/badge/MCP-36_tools-1F6FEB?style=flat-square"></a>
+  <a href="#tools"><img alt="41 MCP tools" src="https://img.shields.io/badge/MCP-41_tools-1F6FEB?style=flat-square"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square"></a>
   <br>
   <a href="https://mhmdaskari.github.io/overleaf-web-mcp/install/"><img alt="Works with Claude Code, Codex, Cursor, and VS Code" src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Codex_%7C_Cursor_%7C_VS_Code-7C3AED?style=flat-square"></a>
@@ -30,7 +30,7 @@
   </picture>
 </p>
 
-Overleaf Web MCP is a [Model Context Protocol](https://modelcontextprotocol.io) server, the `overleaf-web-mcp` command line, and a TypeScript library, `createOverleafClient` from `overleaf-web-mcp/core`, all over one engine with the same safety checks. It signs in to Overleaf once through a browser window you control, then lets an AI assistant, a script, or your own program work on your projects the way you would in the web editor: browse files, make revision-checked edits, optionally as tracked changes, compile, and handle review comments and tracked changes. It uses the same browser-facing endpoints the Overleaf editor uses, so no Git integration or premium plan is needed for the core workflow.
+Overleaf Web MCP is a [Model Context Protocol](https://modelcontextprotocol.io) server, the `overleaf-web-mcp` command line, and a TypeScript library, `createOverleafClient` from `overleaf-web-mcp/core`, all over one engine with the same safety checks. It signs in to Overleaf once through a browser window you control, then lets an AI assistant, a script, or your own program work on your projects the way you would in the web editor: browse files, make revision-checked edits, optionally as tracked changes, compile, and handle review comments and tracked changes. It uses the same browser-facing endpoints the Overleaf editor uses, so it works with the Overleaf account and plan you already have. Features your plan does not include, such as track changes, stay unavailable.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/mhmdaskari/overleaf-web-mcp/main/docs/assets/overleaf-web-mcp-demo.gif" alt="A 75-second demo: an assistant creates an Overleaf project from a zip, syncs only the changed figures, makes a revision-checked tracked edit that is refused when a co-author changed the text first and lands after a re-read, compiles, replies to a review comment, accepts tracked changes, and the same tools are run from the command line and from TypeScript" width="720">
@@ -75,7 +75,7 @@ codex mcp add overleaf -- npx -y overleaf-web-mcp serve
 ```
 
 <details>
-<summary>Claude Desktop, Cursor, VS Code, and other clients</summary>
+<summary>Claude Desktop, Cursor, Antigravity, VS Code, and other clients</summary>
 
 Add this to the client's MCP configuration:
 
@@ -90,7 +90,7 @@ Add this to the client's MCP configuration:
 }
 ```
 
-VS Code uses a `servers` key and `"type": "stdio"` instead; the [installation guide](https://mhmdaskari.github.io/overleaf-web-mcp/install/) has the exact block for each client.
+Claude Desktop can instead install the extension file attached to each [release](https://github.com/mhmdaskari/overleaf-web-mcp/releases/latest), which runs on its own Node.js; see [Claude Desktop](https://mhmdaskari.github.io/overleaf-web-mcp/install/#2-connect-your-mcp-client) in the guide. VS Code uses a `servers` key and `"type": "stdio"` instead; the [installation guide](https://mhmdaskari.github.io/overleaf-web-mcp/install/) has the exact block for each client.
 
 </details>
 
@@ -136,16 +136,17 @@ try {
 
 ## Tools
 
-36 tools in eight groups: account, project lifecycle, files, folder sync, sections, compilation, review, and history. Read-only tools change nothing on Overleaf and write nothing on your computer. Destructive tools can replace or remove existing content, and all but `stop_compile` need a value repeated back first: the path, name, or count of what they delete, the revision of the document they replace, the `planToken` of a folder sync, or `overwrite` for a file that exists.
+41 tools in eight groups: account, project lifecycle, files, folder sync, sections, compilation, review, and history. Read-only tools change nothing on Overleaf and write nothing on your computer. Destructive tools can replace or remove existing content, and all but `stop_compile` need a value repeated back first: the path, name, or count of what they delete, the revision of the document they replace, the `planToken` of a folder sync, or `overwrite` for a file that exists.
 
 <details>
-<summary><strong>All 36 tools</strong>, with their annotations and local effects</summary>
+<summary><strong>All 41 tools</strong>, with their annotations and local effects</summary>
 
-An upload that would replace a file, and a folder sync without a `planToken`, are refused unless that replacement or unplanned sync is asked for by name. The last column shows which tools read or write files on the computer the server runs on. Every parameter and result is in the [tool reference](https://mhmdaskari.github.io/overleaf-web-mcp/tools/); each tool is also `overleaf-web-mcp call <name>` and a method of `createOverleafClient`.
+An upload that would replace a file, and a folder sync without a `planToken`, are refused unless that replacement or unplanned sync is asked for by name. The last column shows which tools read or write files on the computer the server runs on. Every parameter and result is in the [tool reference](https://mhmdaskari.github.io/overleaf-web-mcp/tools/); each tool but `sign_in` is also `overleaf-web-mcp call <name>` and a method of `createOverleafClient`.
 
 | Group | Tool | What it does | Annotation | Local effect |
 | --- | --- | --- | --- | --- |
 | Account | `auth_status` | Verify the saved session and report when it expires | read-only | |
+| Account | `sign_in` | Open a browser window for the user to sign in, and save the session; MCP only, `login` on the command line | | writes the session |
 | Account | `list_projects` | List and search projects, newest first, with their tags on request | read-only | |
 | Project lifecycle | `create_project` | Create a blank or example project | | |
 | Project lifecycle | `clone_project` | Copy a project, files and settings included | | |
@@ -170,10 +171,12 @@ An upload that would replace a file, and a folder sync without a `planToken`, ar
 | Sections | `get_sections` | Parse the section headings of one file, or of a document across its included files | read-only | |
 | Sections | `get_section_content` | Read one section's body | read-only | |
 | Sections | `write_section` | Replace one section's body, revision-checked | destructive | |
+| Sections | `check_references` | List undefined and unused labels, references, and citations without compiling | read-only | |
 | Compilation | `compile_project` | Compile the project and report its errors and warnings from the log | | |
 | Compilation | `stop_compile` | Stop the active compile | destructive | |
 | Compilation | `get_compile_log` | Read the end of a build's LaTeX or BibTeX log | read-only | |
 | Compilation | `download_compile_output` | Save the compiled PDF, or another output file, locally | destructive | writes |
+| Compilation | `inspect_build` | Map a source line to the PDF and back with SyncTeX, or count words | read-only | |
 | Review | `list_comments` | List review threads with their locations | read-only | |
 | Review | `reply_to_comment` | Reply in an existing thread | | |
 | Review | `add_comment` | Add a comment anchored to exact text | | |
@@ -181,6 +184,8 @@ An upload that would replace a file, and a folder sync without a `planToken`, ar
 | Review | `list_tracked_changes` | List tracked changes with their locations and authors | read-only | |
 | Review | `manage_tracked_changes` | Accept or reject tracked changes in one document | destructive | |
 | History | `monitor_project_history` | Poll recent project history with a cursor | read-only | |
+| History | `read_file_version` | Read a document as it was at an earlier version or label | read-only | |
+| History | `manage_history` | Label the current version as a checkpoint, or restore a document to an earlier version | destructive | |
 
 </details>
 
@@ -219,9 +224,9 @@ Against the three most-starred Overleaf MCP servers and the two closest in desig
 | | **This project** | [OverleafMCP](https://github.com/mjyoo2/OverleafMCP) | [olcli](https://github.com/aloth/olcli) | [overleaf-mcp-server](https://github.com/YounesBensafia/overleaf-mcp-server) | [overleaf-mcp-rt](https://github.com/DanielHou315/overleaf-mcp-rt) | [netique/overleaf-mcp](https://github.com/netique/overleaf-mcp) |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Connects through | Web session | Git bridge | Web session | Git bridge | Web session | Web session |
-| Tools | 36 | 8 | 21 | 5 | 22 | 17 |
+| Tools | 41 | 8 | 21 | 5 | 22 | 17 |
 | Works without an MCP client (command line or library) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Works without Overleaf's paid Git integration | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| Works without the Git bridge | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ |
 | Self-hosted Overleaf | ✅ | ❌ | ✅ | ❌ | ✅ | 🟡 |
 | Sends edits as collaborative OT operations, not whole files | ✅ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Refuses an edit if the document changed since it was read | ✅ | 🟡 | ❌ | 🟡 | ✅ | 🟡 |
@@ -233,12 +238,13 @@ Against the three most-starred Overleaf MCP servers and the two closest in desig
 
 | Page | What it covers |
 | --- | --- |
-| [Install](https://mhmdaskari.github.io/overleaf-web-mcp/install/) | Claude Code, Codex, Claude Desktop, Cursor, VS Code, the command line alone, self-hosted Overleaf, troubleshooting |
+| [Install](https://mhmdaskari.github.io/overleaf-web-mcp/install/) | Claude Code, Codex, Claude Desktop, Cursor, Antigravity, VS Code, the command line alone, self-hosted Overleaf, troubleshooting |
 | [Using it](https://mhmdaskari.github.io/overleaf-web-mcp/using/) | Example prompts and what happens underneath |
-| [Tool reference](https://mhmdaskari.github.io/overleaf-web-mcp/tools/) | All 36 tools with parameters and results |
+| [Tool reference](https://mhmdaskari.github.io/overleaf-web-mcp/tools/) | All 41 tools with parameters and results |
 | [Command line](https://mhmdaskari.github.io/overleaf-web-mcp/cli/) | Every command, request formats, output, exit codes, and the Agent Skills |
 | [TypeScript SDK](https://mhmdaskari.github.io/overleaf-web-mcp/sdk/) | `createOverleafClient`, results and errors, and the stable surface |
 | [Safety model](https://mhmdaskari.github.io/overleaf-web-mcp/safety/) | Revisions, tracked changes, confirmations, error codes |
+| [Privacy](https://mhmdaskari.github.io/overleaf-web-mcp/privacy/) | What it sends and where, what it stores on your computer, and how to delete it |
 | [Configuration](https://mhmdaskari.github.io/overleaf-web-mcp/configuration/) | Environment variables, the access policy, proxies, where the session is stored, and keeping it alive |
 | [Internals](https://mhmdaskari.github.io/overleaf-web-mcp/internals/) | Protocol notes, reliability guarantees, related projects |
 | [Contributing](https://mhmdaskari.github.io/overleaf-web-mcp/contributing/) | Reporting bugs and feedback, setting up, and opening a pull request |
@@ -246,7 +252,7 @@ Against the three most-starred Overleaf MCP servers and the two closest in desig
 
 ## For AI agents
 
-The server sends usage instructions to the MCP client when it connects, and every tool description is self-contained, so an assistant does not need this README to use it correctly. An agent working in a shell can use the command line instead, with `overleaf-web-mcp --help` and the three Agent Skills in [`skills/`](https://github.com/mhmdaskari/overleaf-web-mcp/tree/main/skills), which call only public commands. Coding agents contributing to the repository should read [AGENTS.md](AGENTS.md).
+The server sends usage instructions to the MCP client when it connects, and every tool description is self-contained, so an assistant does not need this README to use it correctly. An agent working in a shell can use the command line instead, with `overleaf-web-mcp --help` and the three Agent Skills in [`skills/`](https://github.com/mhmdaskari/overleaf-web-mcp/tree/main/skills), which call only public commands. MCP clients are offered the same three workflows as [prompts](https://mhmdaskari.github.io/overleaf-web-mcp/tools/#workflow-prompts). Coding agents contributing to the repository should read [AGENTS.md](AGENTS.md).
 
 ## Contributing
 

@@ -123,6 +123,18 @@ export const OUTPUTS: { [N in OperationName]: OperationOutput<N> } = {
   get_sections: { sections: [section], revision: 'r', singleFileOnly: true },
   get_section_content: { content: 'Body', section, revision: 'r' },
   write_section: { revision: 'r2', protocol: 'sharejs', trackChangesActive: false, writeMode: 'untracked' },
+  check_references: {
+    rootFilePath: 'main.tex',
+    undefinedReferences: [{ key: 'fig:gone', filePath: 'main.tex', line: 4 }],
+    undefinedCitations: [],
+    unusedLabels: [],
+    unusedBibEntries: [{ key: 'unused2020', filePath: 'refs.bib', line: 9 }],
+    duplicateLabels: [],
+    citationsChecked: true,
+    truncated: false,
+    filesRead: ['main.tex', 'refs.bib'],
+    unresolved: [],
+  },
   compile_project: {
     status: 'success',
     outputFiles: [{ path: 'output.pdf', type: 'pdf', build: 'b' }],
@@ -152,6 +164,11 @@ export const OUTPUTS: { [N in OperationName]: OperationOutput<N> } = {
     sizeBytes: 10,
     buildId: 'b',
     replaced: false,
+  },
+  inspect_build: {
+    action: 'source_to_pdf',
+    buildId: 'b',
+    positions: [{ page: 1, h: 72.5, v: 120.25, width: 343.75, height: 9.96 }],
   },
   list_comments: { threads: [thread], positionsUnavailable: false },
   reply_to_comment: { threadId: 't', message: thread.messages[0]!, trackChangesActive: false, writeMode: 'untracked' },
@@ -224,5 +241,11 @@ export const OUTPUTS: { [N in OperationName]: OperationOutput<N> } = {
         origin: null,
       },
     ],
+  },
+  read_file_version: { filePath: 'main.tex', version: 3, content: 'Old text\n', newline: 'LF' },
+  manage_history: {
+    action: 'create_label',
+    label: { id: 'l', comment: 'Before revising', version: 3, createdAt: '2026-11-01T00:00:00.000Z' },
+    verified: true,
   },
 }

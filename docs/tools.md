@@ -1,9 +1,10 @@
 # Tool reference
 
-The server registers 36 tools. Names are `snake_case`. Each tool is also
-`overleaf-web-mcp call <name>` on the [command line](cli.md) and a camelCase method of
-`createOverleafClient` in the [TypeScript SDK](sdk.md), with the same parameters, results, and
-errors. Every tool except `auth_status`,
+The server registers 41 tools. Names are `snake_case`. Each tool but
+[`sign_in`](#sign_in) is also `overleaf-web-mcp call <name>` on the [command line](cli.md) and a
+camelCase method of `createOverleafClient` in the [TypeScript SDK](sdk.md), with the same
+parameters, results, and errors; `sign_in` opens a browser window, which only `login` does on
+the command line. Every tool except `auth_status`, `sign_in`,
 `list_projects`, `create_project`, `import_project_zip`, and `manage_tags` takes a `projectId` from
 `list_projects` or from one of the tools that create a project. An id never contains `/`, `\`,
 `.`, `?`, `#`, or `%`; one that does is refused with `INVALID_ARGUMENT` before anything is sent.
@@ -46,6 +47,37 @@ absent when no cookie carries a deadline), `permissionsUnchecked` (true on files
 POSIX modes), an optional `warning`, and `socketPresenceNotice` explaining that an open project
 connection can show the account as online. A missing or expired session fails with
 `AUTH_EXPIRED`.
+
+### `sign_in`
+
+<!-- md:version 1.3.0 -->
+
+Open a browser window on the user's computer for them to sign in to Overleaf, and save the
+session, as `npx overleaf-web-mcp login` does, for an MCP client with no terminal. Call it only
+when the user agrees.
+
+No parameters.
+
+- A session that already works, saved by this server or by `login` in another process, is
+  returned with `status: "signed_in"` and `alreadySignedIn: true`, and nothing opens. The check
+  writes nothing.
+- Otherwise a dedicated window opens with its own profile, as for `login`, and the sign-in
+  continues in the background. The call waits up to 40 seconds, under the 60-second tool-call
+  timeout most clients use, then answers `status: "waiting"` with `deadline`, when the sign-in
+  gives up (`OVERLEAF_LOGIN_TIMEOUT_MS`, 5 minutes by default). Call it again once the user says
+  they have finished: it answers `status: "signed_in"`, `alreadySignedIn: false`, and the
+  `auth_status` fields. Progress notifications arrive about every 5 seconds while it waits.
+- While the window is open, every other tool fails with `AUTH_EXPIRED` and
+  `details.reason: "sign_in_in_progress"`, as does a sign-in that `login` or another server
+  holds open on this computer.
+- A sign-in that fails (the window closed, the deadline passed, or the server shut down) is
+  reported once by the next call, which opens nothing; ask the user before calling it again.
+  Nothing is saved unless the sign-in succeeds, and only cookies for the Overleaf origin are.
+
+It is listed only by `serve`, with the `account` toolset, and when `OVERLEAF_ALLOWED_EFFECTS`, if
+set, includes `sign-in`. It needs Google Chrome, Chromium, Brave, or Microsoft Edge; set
+`OVERLEAF_BROWSER_PATH` if none is found. Annotations: not read-only, not destructive (it saves a
+session only when the saved one does not work), idempotent, open-world.
 
 ### `list_projects` <small>read-only</small>
 
@@ -1024,6 +1056,53 @@ to the body of a section in an included file: it is not part of that section. A 
 `details.kind: "spans_files"`, and `details.files`, before anything is sent: change each of its
 files with `write_file` instead.
 
+### `check_references` <small>read-only</small>
+
+<!-- md:version 1.4.0 -->
+
+Find broken cross-references and citations without compiling.
+
+| Parameter | Required | Meaning |
+| --- | :---: | --- |
+| `projectId` | yes | Project id |
+| `rootFilePath` | no | Document to start from; defaults to the root document configured in Overleaf |
+
+It walks the manuscript through its include directives as `get_full_document` does, with the
+same depth and size limits, and reads the `.bib` files named by `\bibliography` (with `.bib`
+added) or `\addbibresource`, resolved from the project root as BibTeX and Biber resolve them. It
+collects:
+
+- `\label` keys;
+- the keys of `\ref`, `\eqref`, `\pageref`, `\autoref`, `\nameref`, `\cref`, `\Cref`, `\vref`,
+  and their relatives, with comma-separated lists split and both ends of `\crefrange`;
+- the keys of `\cite` and the natbib and biblatex citation commands, multicite commands
+  such as `\parencites` included, checked against the `.bib` entries and any `\bibitem` keys of a
+  `thebibliography` list.
+
+Returns `rootFilePath`, five lists of `{ key, filePath, line }` (`line` 1-based), `citationsChecked`, `truncated`,
+`filesRead` (the LaTeX files visited, then the bibliography files read), and `unresolved`:
+
+| List | What it holds |
+| --- | --- |
+| `undefinedReferences` | Each use of a reference key that no `\label` defines |
+| `undefinedCitations` | Each use of a citation key that no bibliography entry defines |
+| `unusedLabels` | Each `\label` nothing refers to |
+| `unusedBibEntries` | Each bibliography entry nothing cites; empty when `\nocite{*}` is used |
+| `duplicateLabels` | Every definition of a key defined more than once |
+
+When a bibliography the document names could not be read, `citationsChecked` is `false` and
+`undefinedCitations` is empty: a key missing from the files read may be in the one that was not.
+Each list holds at most 500 entries; `truncated` is `true` when one was cut. `unresolved` is
+`get_full_document`'s, plus each bibliography file that is not in the project (`missing`) or is
+named through a macro (`macro_argument`). None of them fails the call. A `.bib` file Overleaf
+holds as an uploaded file, as it does one linked from a reference manager or a URL, is downloaded
+and read like a text one.
+
+The check reads source text, not TeX. `%` comments and verbatim text are skipped, but keys built
+by macros, labels defined inside custom commands or packages, references to other documents, and
+conditionals are not understood. Treat a result as a list of places to look, not as proof: a
+compile remains the authority. Errors are those of `get_full_document`.
+
 ## Compilation
 
 ### `compile_project`
@@ -1154,6 +1233,50 @@ not start with `%PDF-` is `PROTOCOL_UNSUPPORTED` and nothing is written. `NO_BUI
 and `BUILD_NOT_FOUND` are as for `get_compile_log`; an `output.blg` or `output.bbl` left over from
 an earlier build is `NOT_FOUND`, like any file the build did not produce. Returns the absolute
 `localPath`, `file`, `sizeBytes`, `buildId`, and `replaced`.
+
+### `inspect_build` <small>read-only</small>
+
+<!-- md:version 1.4.0 -->
+
+Map between a build's PDF and its source with SyncTeX, or count the words of a document.
+
+| Parameter | Required | Meaning |
+| --- | :---: | --- |
+| `projectId` | yes | Project id |
+| `action` | yes | `source_to_pdf`, `pdf_to_source`, or `word_count` |
+| `buildRef` | no | The build to read, from `compile_project`; defaults to this project's latest build in this process |
+| `filePath` | `source_to_pdf`; optional for `word_count` | The source file; for `word_count`, the document to count from, the root document by default |
+| `line` | `source_to_pdf` | 1-based line |
+| `column` | no | `source_to_pdf`: column on the line; default 0 |
+| `page` | `pdf_to_source` | 1-based page |
+| `h`, `v` | `pdf_to_source` | A point on the page, in PDF points (1/72 inch) from its left and top edges |
+
+`source_to_pdf` returns `buildId` and `positions`, each `{ page, h, v, width, height }` in PDF
+points from the page's top-left corner, with `v` at the box's baseline: where the line lands.
+SyncTeX answers for a line with no output of its own, such as a comment, with the nearest output. `pdf_to_source` returns `buildId` and
+`locations`, each `{ filePath, line, column }`, the source that produced that point. Both read the
+build's SyncTeX data on Overleaf, through the `buildRef` that `compile_project` returned, in this
+process or another; without one, they read the latest build of the project compiled in this
+process, or fail with `NO_BUILD`. Overleaf keeps build output only for a while, so an old build is
+`BUILD_NOT_FOUND`: compile again.
+
+`word_count` runs Overleaf's word count (texcount) over the current sources from `filePath`, or
+the root document, through its includes. It needs no compile and no build; a `buildRef` only sends
+it to the same compile server. It returns `rootFilePath` and `wordCount`:
+
+| Key | What texcount counts |
+| --- | --- |
+| `textWords` | Words in the body text |
+| `headWords` | Words in headings |
+| `outsideWords` | Words outside the body text, such as captions |
+| `totalWords` | The sum of the three, as texcount sums them |
+| `headers` | Headings |
+| `floats` | Floats, tables, and figures |
+| `mathInline`, `mathDisplay` | Inline and displayed formulas |
+| `errors` | Parse errors texcount reported |
+
+Results carry positions, paths, and counts, never document text: texcount's own messages are
+dropped. An answer in an unknown shape is `PROTOCOL_UNSUPPORTED`.
 
 ### Compile output resources
 
@@ -1377,3 +1500,89 @@ its `projectOperations` list only operations with `atVersion` at or after `since
 operation at `atVersion` produces version `atVersion + 1`, so passing `nextSinceVersion` back
 never skips an operation and never repeats one. This is stateless polling, not a background
 watcher, and it never pages backward or computes diffs.
+
+### `read_file_version` <small>read-only</small>
+
+<!-- md:version 1.4.0 -->
+
+Read the text a document held at an earlier project version.
+
+| Parameter | Required | Meaning |
+| --- | :---: | --- |
+| `projectId` | yes | Project id |
+| `filePath` | yes | The document, as it was named at that version |
+| `version` | one of the two | The project version, from `monitor_project_history`: an update's `toVersion` is the version after it, its `fromVersion` the one before |
+| `labelId` | one of the two | A label from `monitor_project_history` or `manage_history`, read at the version it marks |
+
+Returns `filePath`, `version`, `content` (LF-normalized), and `newline: "LF"`. It returns no
+revision: history text cannot be written back as it is. To put it back, restore the file with
+`manage_history`, or write the text with `write_file` against a fresh `read_file` revision. A path
+the version did not have, or an unknown `labelId`, is `NOT_FOUND`; a binary file is
+`INVALID_ARGUMENT` with `details.kind: "binary_file"`; a version past the project's current one is
+`INVALID_ARGUMENT` with `details.kind: "version_ahead"` and `details.currentVersion`; passing both
+or neither of `version` and `labelId` is `INVALID_ARGUMENT`. Overleaf answers a missing path or a
+future version with a server error, so the server checks both first, from the current version and
+the file list at that version.
+
+### `manage_history` <small>destructive</small>
+
+<!-- md:version 1.4.0 -->
+
+Label the project's current version as a checkpoint, or restore one document to an earlier
+version.
+
+| Parameter | Required | Meaning |
+| --- | :---: | --- |
+| `projectId` | yes | Project id |
+| `action` | yes | `create_label` or `restore_file` |
+| `comment` | `create_label` | What the checkpoint marks, 1 to 1,000 characters |
+| `filePath` | `restore_file` | The document, as it was named at that version |
+| `version` | `restore_file`, or `labelId` | The project version to restore |
+| `labelId` | `restore_file`, or `version` | A label whose version to restore |
+| `confirmPath` | `restore_file` | Must equal `filePath` |
+
+`create_label` labels the version that is current just before the call, the one the next edit
+starts from, and returns `label` (`{ id, comment, version, createdAt }`) and `verified`, which is
+`true` when the label was read back from the project's labels. Create one before a large edit;
+`monitor_project_history` lists it, and `read_file_version` and `restore_file` accept its id.
+
+`restore_file` puts one document back as it was. A missing or different `confirmPath` is
+`CONFIRMATION_MISMATCH`, and a path the version did not have is `NOT_FOUND`, and a binary file
+`INVALID_ARGUMENT` with `details.kind: "binary_file"`, all before anything is sent. Overleaf
+deletes the live file and creates a new document holding that version's text with its tracked
+changes and comments. So edits, tracked changes, and comments made since that version are gone,
+comment threads get new ids, the document gets a new id, every revision of the old one stops
+working, and a document that was the root document stays the root. It returns `filePath`, `version`, `docId`,
+`previousDocId` (`null` when nothing was at the path), the new document's `revision`, `protocol`,
+and `trackChangesActive`, read from a fresh join, and `contentMatches`, `true` when its text equals
+what `read_file_version` reads. `false` can mean that version held tracked deletions.
+
+Neither action is retried. A request whose answer was lost or failed is read back:
+`recoveredAfterTimeout: true` when it applied; for a restore Overleaf failed with an error and
+that left the file as it was, `REMOTE_ERROR` with `details.outcome: "not_applied"`; and
+otherwise `OUTCOME_UNKNOWN`, which means read the history or the project tree before doing
+anything else. A restore whose answer was lost is never `not_applied`, since Overleaf may still be
+working on it. A restore that failed after Overleaf removed the live file, and before
+it created the restored one, leaves nothing at the path and is `OUTCOME_UNKNOWN`. Labels need edit
+or review access to the project, and a restore needs edit access; without it the call is
+`PERMISSION_DENIED`.
+
+## Workflow prompts
+
+<!-- md:version 1.3.0 -->
+
+The server also offers three MCP prompts, the workflows of the
+[Agent Skills](https://github.com/mhmdaskari/overleaf-web-mcp/tree/main/skills) written for tool
+calls, so a client without skills or a shell can offer them by name. A prompt returns
+instructions only: it calls no tool, reads no session, and carries no document text. The model
+reads it only when the user picks it, so it adds nothing to the context of other turns. Every
+argument is optional, at most 4,096 characters, and filled into the text as a quoted string; an
+argument the prompt does not take is refused. With
+[`OVERLEAF_TOOLSETS`](configuration.md#toolsets) set, a prompt is offered only when every tool it
+names is, so `account`, `files`, and `review` offer `address_reviewer_comments` alone.
+
+| Prompt | Arguments | Steps |
+| --- | --- | --- |
+| `revise_manuscript` | `projectId`, `filePath` | Find the document, read it with its revision, agree the change with the user, write it back against that revision (tracked or not), compile and judge `builtCleanly`. |
+| `address_reviewer_comments` | `projectId`, `filePath` (only that document's threads) | List and summarize the threads, read the commented text, reply, add comments, resolve or reopen threads, revise the text as tracked changes, each only as the user decides. |
+| `sync_sources` | `projectId`, `localFolderPath`, `destinationFolderPath` | Plan with `plan_sync`, show the plan and ask, apply exactly that plan with its `planToken`, read the result, compile. |
