@@ -21,6 +21,15 @@ which opens no session, and `SERVER_VERSION` in the SDK say which you have. The 
 - The [SDK](sdk.md#stable-surface) surface has existed since 0.5.0 and follows Semantic
   Versioning from 1.0.0. Before 1.0.0 a minor release could change it.
 
+## 1.5.0
+
+[Changelog](changelog.md#150-unreleased)
+
+- **Command line:** `--format json|text` on every operation command for opt-in
+  [text output](cli.md#text-output), with error hints and plain-text `--progress` lines.
+- **Configuration:** [`OVERLEAF_CLI_FORMAT`](configuration.md#reference), the shell default for
+  `--format` (command line only, not an `AppConfig` field).
+
 ## 1.4.0
 
 [Changelog](changelog.md#140-2026-11-23)

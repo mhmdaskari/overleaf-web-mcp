@@ -33,8 +33,9 @@ Usage:
   overleaf-web-mcp keepalive  Refresh the saved session so it does not expire; schedule it daily
   overleaf-web-mcp --help     Show this help
 
-Operation commands, without an MCP client. Each prints one JSON value on stdout, or one JSON
-error line on stderr, and its exit code says what is safe to do next:
+Operation commands, without an MCP client. By default each prints one JSON value on stdout, or
+one JSON error line on stderr; pass \`--format text\` (or set \`OVERLEAF_CLI_FORMAT=text\`) for
+human-readable plain text. Its exit code says what is safe to do next:
 0 complete, 1 failed, 2 fix the call, 3 not allowed, 4 read or plan again, 5 outcome unknown
 (never re-run blindly), 6 partial, 7 retry later. Details:
 https://mhmdaskari.github.io/overleaf-web-mcp/cli/

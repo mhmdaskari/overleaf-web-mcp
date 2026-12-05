@@ -303,5 +303,74 @@ describe('CLI command line', () => {
     expect(parseCommandLine(['files', 'read', '--bogus', '-h'])).toEqual({ kind: 'help' })
     expect(parseCommandLine(['files', 'write', 'p', 'm', '--revision', '--help'])).toEqual({ kind: 'help' })
     expect(parseCommandLine(['files', '-h'])).toEqual({ kind: 'help' })
+    expect(parseCommandLine(['files', 'read', 'p', 'main.tex', '--format', 'xml', '--help'])).toEqual({ kind: 'help' })
+    expect(parseCommandLine(['call', 'read_file', '--format', '--help'])).toEqual({ kind: 'help' })
+  })
+
+  test('parses --format json|text on every operation command and omits it when absent', () => {
+    expect(parseCommandLine(['call', 'auth_status', '--format', 'text'])).toEqual({
+      kind: 'call',
+      tool: 'auth_status',
+      request: { from: 'none' },
+      progress: false,
+      format: 'text',
+    })
+    expect(parseCommandLine(['call', 'auth_status', '--format=json'])).toMatchObject({ format: 'json' })
+    expect(parseCommandLine(['schema', 'read_file', '--input', '--format', 'text'])).toEqual({
+      kind: 'schema',
+      tool: 'read_file',
+      io: 'input',
+      format: 'text',
+    })
+    expect(parseCommandLine(['capabilities', '--format', 'text'])).toEqual({
+      kind: 'capabilities',
+      format: 'text',
+    })
+    expect(parseCommandLine(['capabilities', 'p', '--format=json'])).toEqual({
+      kind: 'capabilities',
+      projectId: 'p',
+      format: 'json',
+    })
+    expect(parseCommandLine(['doctor', '--format', 'text'])).toEqual({
+      kind: 'doctor',
+      format: 'text',
+    })
+    expect(parseCommandLine(['files', 'read', 'p', 'main.tex', '--format', 'text'])).toMatchObject({
+      kind: 'alias',
+      tool: 'read_file',
+      format: 'text',
+    })
+    // compile log --errors-only maps to input.format, separate from CLI --format.
+    expect(
+      parseCommandLine(['compile', 'log', 'p', '--build-ref', 'b', '--errors-only', '--format=text'])
+    ).toMatchObject({
+      kind: 'alias',
+      tool: 'get_compile_log',
+      input: { projectId: 'p', buildRef: 'b', format: 'errors-only' },
+      format: 'text',
+    })
+    expect(parseCommandLine(['capabilities'])).not.toHaveProperty('format')
+    expect(parseCommandLine(['doctor'])).not.toHaveProperty('format')
+    // After --, --format is a positional argument, not an option.
+    expect(parseCommandLine(['files', 'search', 'p', '--', '--format'])).toEqual({
+      kind: 'alias',
+      command: 'files search',
+      tool: 'search_project',
+      input: { projectId: 'p', query: '--format' },
+      progress: false,
+    })
+  })
+
+  test('refuses invalid or missing --format values without echoing them', () => {
+    const bad = usage(['files', 'read', 'p', 'main.tex', '--format', 'xml']) as Error
+    expect(bad).toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(bad.message).not.toContain('xml')
+
+    const empty = usage(['files', 'read', 'p', 'main.tex', '--format=']) as Error
+    expect(empty).toMatchObject({ code: 'INVALID_ARGUMENT' })
+
+    const missing = usage(['files', 'read', 'p', 'main.tex', '--format']) as Error
+    expect(missing).toMatchObject({ code: 'INVALID_ARGUMENT' })
+    expect(missing.message).toContain('--format')
   })
 })

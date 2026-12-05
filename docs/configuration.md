@@ -37,6 +37,7 @@ container, can leave an optional setting blank.
 | `OVERLEAF_LOCAL_WRITE_ROOTS` | Unset, anywhere but the session | Absolute folders local writes must stay inside, separated the same way | <!-- md:version 0.5.0 --> |
 | `OVERLEAF_ALLOWED_EFFECTS` | Unset, every effect | Comma-separated effects operations may have | <!-- md:version 0.5.0 --> |
 | `OVERLEAF_TOOLSETS` | Unset, every tool | Comma-separated tool groups `serve` lists to MCP clients; see [toolsets](#toolsets) | <!-- md:version 1.2.0 --> |
+| `OVERLEAF_CLI_FORMAT` | `json` | Default output format (`json` or `text`) for operation commands; read by the command line only, not `readConfig()`; see [text output](cli.md#text-output) | <!-- md:version 1.5.0 --> |
 
 An `ol-maxDocLength` value advertised by the Overleaf deployment takes precedence over the
 fallback. Content at or above the limit returns `DOC_TOO_LARGE`; an oversized serialized update

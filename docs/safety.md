@@ -156,11 +156,14 @@ logs no document content, diffs, filenames, quoted context, or review-message bo
 **Every command has one output shape.** `serve` reserves stdout for MCP protocol frames; the
 diagnostics it writes to stderr name a tool and an error code, nothing else. `help` prints plain
 text. Every other command, `login` and `keepalive` included, prints exactly one JSON value on
-stdout when it succeeds. A failed [operation command](cli.md) leaves stdout empty and writes
-exactly one line to stderr, `{ code, message, retryable, details? }`. Otherwise an operation
-command writes nothing to stderr, unless `--progress` asked for JSON progress lines, which hold
-counts, never file names. `login` also writes plain-text status lines to stderr while it waits
-for the sign-in.
+stdout when it succeeds, unless `--format text` (or `OVERLEAF_CLI_FORMAT=text`) asks for opt-in
+[text output](cli.md#text-output) on an operation command. A failed [operation command](cli.md)
+leaves stdout empty and writes exactly one line to stderr, `{ code, message, retryable, details? }`
+(or a plain-text error block with a fixed hint in text mode; hints never suggest a confirm value).
+Otherwise an operation command writes nothing to stderr, unless `--progress` asked for progress
+lines, which hold counts, never file names. Text mode keeps the same secrecy, exit-code, no-prompt,
+and no-retry rules as JSON mode. `login` also writes plain-text status lines to stderr while it
+waits for the sign-in.
 
 **Upstream text stays out of errors.** Error `details` carry status codes, short identifiers,
 counts, and values the caller supplied, never a response body or a message from Overleaf, which

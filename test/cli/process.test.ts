@@ -54,11 +54,11 @@ interface Exit {
  * Runs the real entry point, `src/cli.ts`, as a child process with stdin closed and the MCP SDK
  * refused, so every command here is also shown to run without loading it.
  */
-async function overleafWebMcp(...args: string[]): Promise<Exit> {
+async function overleafWebMcpWithEnv(extraEnv: NodeJS.ProcessEnv, ...args: string[]): Promise<Exit> {
   const exit = await new Promise<Exit>((resolvePromise, reject) => {
     const child = spawn(process.execPath, ['--import', WITHOUT_MCP_SDK, '--import', 'tsx', 'src/cli.ts', ...args], {
       cwd: ROOT,
-      env,
+      env: { ...env, ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let stdout = ''
@@ -74,6 +74,10 @@ async function overleafWebMcp(...args: string[]): Promise<Exit> {
   })
   if (args[0] !== 'serve') expect(exit.stderr, args.join(' ')).not.toContain(REFUSED)
   return exit
+}
+
+async function overleafWebMcp(...args: string[]): Promise<Exit> {
+  return await overleafWebMcpWithEnv({}, ...args)
 }
 
 /** Exactly one JSON error line on stderr. */
@@ -157,6 +161,52 @@ describe('the overleaf-web-mcp process', { timeout: 60_000 }, () => {
     const error = errorLine(exit)
     expect(error.code).not.toBe('AUTH_EXPIRED')
     expect(error.message).toBe(`${REFUSED}@modelcontextprotocol/server`)
+  })
+
+  test('capabilities --format text prints plain text without loading the MCP SDK or leaking session paths', async () => {
+    const exit = await overleafWebMcp('capabilities', '--format', 'text')
+    expect(exit.code).toBe(0)
+    expect(exit.stderr).toBe('')
+    expect(exit.stdout).toContain('backend: web-session\n')
+    expect(exit.stdout).not.toContain(env.OVERLEAF_COOKIE_JAR_FILE!)
+    expect(() => JSON.parse(exit.stdout) as unknown).toThrow()
+  })
+
+  test('OVERLEAF_CLI_FORMAT=text renders error blocks and --format json overrides it', async () => {
+    const textError = await overleafWebMcpWithEnv({ OVERLEAF_CLI_FORMAT: 'text' }, 'call', 'auth_status')
+    expect(textError.code).toBe(3)
+    expect(textError.stdout).toBe('')
+    expect(textError.stderr.startsWith('error: ')).toBe(true)
+    expect(textError.stderr).toContain('(AUTH_EXPIRED, exit 3)')
+    expect(textError.stderr).toContain('hint: run `overleaf-web-mcp login`')
+
+    const override = await overleafWebMcpWithEnv({ OVERLEAF_CLI_FORMAT: 'text' }, 'capabilities', '--format', 'json')
+    expect(override.code).toBe(0)
+    expect(override.stderr).toBe('')
+    expect(JSON.parse(override.stdout)).toMatchObject({ backend: { kind: 'web-session' } })
+  })
+
+  test('invalid --format or OVERLEAF_CLI_FORMAT exits 2 before opening a session', async () => {
+    const badFlag = await overleafWebMcp('files', 'read', 'p', 'main.tex', '--format', 'xml')
+    expect(badFlag.code).toBe(2)
+    expect(badFlag.stdout).toBe('')
+    expect(errorLine(badFlag).code).toBe('INVALID_ARGUMENT')
+    expect(badFlag.stderr).not.toContain('xml')
+
+    const badEnv = await overleafWebMcpWithEnv({ OVERLEAF_CLI_FORMAT: 'xml' }, 'capabilities')
+    expect(badEnv.code).toBe(2)
+    expect(badEnv.stdout).toBe('')
+    expect(errorLine(badEnv).code).toBe('INVALID_ARGUMENT')
+    expect(badEnv.stderr).not.toContain('xml')
+  })
+
+  test('legacy --help ignores OVERLEAF_CLI_FORMAT', async () => {
+    for (const value of ['text', 'xml']) {
+      const exit = await overleafWebMcpWithEnv({ OVERLEAF_CLI_FORMAT: value }, '--help')
+      expect(exit.code, value).toBe(0)
+      expect(exit.stderr, value).toBe('')
+      expect(exit.stdout, value).toBe(renderHelp())
+    }
   })
 
   test('nothing was written where a session or configuration would live', async () => {

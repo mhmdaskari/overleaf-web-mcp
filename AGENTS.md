@@ -47,11 +47,12 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - Never log or return cookies, document content, diffs, filenames, quoted context, or review
   message bodies. Under `serve`, stdout carries MCP protocol frames only. `help` prints plain text.
   Every other command, `login`, `keepalive`, and every operation command, prints exactly one JSON
-  value on stdout. A failed operation command leaves stdout empty and writes exactly one stderr
-  line, `{ code, message, retryable, details? }`; otherwise its stderr stays empty unless
-  `--progress` asked for JSON progress lines. `doctor` is the one exception: its report is its
-  result, printed on stdout with stderr empty even when a check fails and it exits 1. `login`
-  keeps its plain-text status lines on stderr.
+  value on stdout, unless `--format text` (or `OVERLEAF_CLI_FORMAT=text`) asks otherwise on an
+  operation command. A failed operation command leaves stdout empty and writes exactly one stderr
+  line, `{ code, message, retryable, details? }` (or a plain-text error block in text mode);
+  otherwise its stderr stays empty unless `--progress` asked for progress lines. `doctor` is the
+  one exception: its report is its result, printed on stdout with stderr empty even when a check
+  fails and it exits 1. `login` keeps its plain-text status lines on stderr.
   Diagnostics go to stderr as JSON, and only `src/cli.ts` writes them: `src/cli/` writes through
   the `CliIo` streams it is handed.
 - Nothing runs caller-supplied code with access to the saved session: no eval, script, or plugin
