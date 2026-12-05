@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import { EXIT_CODES, exitCodeForError, exitCodeForResult } from '../../src/cli/exit-codes.js'
+import { runCommandLine, type CliIo, type CliRuntime } from '../../src/cli/run.js'
 import { ERROR_CODES, type ErrorCode } from '../../src/contracts/error-codes.js'
 import { McpError } from '../../src/core/errors.js'
+import { fakeServiceRuntime } from '../helpers/fake-runtime.js'
+import { INPUTS } from '../helpers/operation-inputs.js'
 
 /** The exit code of each error code with no outcome, from a write and from a read. */
 const TABLE: Record<ErrorCode, { write: number; read: number }> = {
@@ -134,4 +137,50 @@ describe('CLI exit codes', () => {
     expect(EXIT_CODES.map(entry => entry.exitCode)).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
     for (const entry of EXIT_CODES) for (const code of entry.errorCodes) expect(ERROR_CODES).toContain(code)
   })
+
+  test.each(ERROR_CODES.map(code => [code]))(
+    '%s exits identically in json and text formats from a read and from a write',
+    async code => {
+      for (const [tool, expected] of [
+        ['read_file', TABLE[code].read],
+        ['write_file', TABLE[code].write],
+      ] as const) {
+        const error = new McpError(code, 'Operation failed.', { details: { probeKey: 'probeValue' } })
+        for (const format of ['json', 'text'] as const) {
+          const fake = fakeServiceRuntime()
+          fake.documents.readFile.mockRejectedValue(error)
+          fake.documents.writeFile.mockRejectedValue(error)
+          let stdout = ''
+          let stderr = ''
+          const io: CliIo = {
+            stdout: chunk => {
+              stdout += chunk
+            },
+            stderr: chunk => {
+              stderr += chunk
+            },
+            readStdin: async () => Buffer.from('', 'utf8'),
+          }
+          const exitCode = await runCommandLine(
+            ['call', tool, '--json', JSON.stringify(INPUTS[tool]), '--format', format],
+            io,
+            { env: {}, createRuntime: vi.fn(async () => fake as unknown as CliRuntime) }
+          )
+          expect(exitCode, `${code} ${tool} ${format}`).toBe(expected)
+          expect(stdout, `${code} ${tool} ${format}`).toBe('')
+          if (format === 'json') {
+            const lines = stderr.split('\n')
+            expect(lines).toHaveLength(2)
+            expect(lines[1]).toBe('')
+            expect(JSON.parse(lines[0]!)).toMatchObject({ code, details: { probeKey: 'probeValue' } })
+          } else {
+            expect(stderr.startsWith('error: '), `${code} ${tool}`).toBe(true)
+            expect(stderr, `${code} ${tool}`).toContain(`(${code}, exit ${expected})`)
+            expect(stderr, `${code} ${tool}`).toContain('  probeKey: probeValue\n')
+            expect(stderr, `${code} ${tool}`).toMatch(/\nhint: .+\n$/u)
+          }
+        }
+      }
+    }
+  )
 })

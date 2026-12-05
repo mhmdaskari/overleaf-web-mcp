@@ -2,6 +2,7 @@ import { parseArgs, type ParseArgsConfig } from 'node:util'
 
 import { OPERATION_NAMES, type OperationName } from '../contracts/operations.js'
 import { ALIASES, OPERATION_COMMAND_WORDS, usageError, type AliasCall, type AliasCommand } from './commands.js'
+import { parseCliFormatFlag, type CliFormat } from './format.js'
 
 /** Where `call` reads its request from. */
 export type RequestSource =
@@ -9,16 +10,24 @@ export type RequestSource =
 
 export type OperationCommand =
   | { kind: 'help' }
-  | { kind: 'call'; tool: OperationName; request: RequestSource; progress: boolean }
-  | { kind: 'schema'; tool: OperationName; io: 'input' | 'output' }
-  | { kind: 'capabilities'; projectId?: string }
-  | { kind: 'doctor'; projectId?: string }
-  | ({ kind: 'alias'; command: string } & AliasCall)
+  | { kind: 'call'; tool: OperationName; request: RequestSource; progress: boolean; format?: CliFormat }
+  | { kind: 'schema'; tool: OperationName; io: 'input' | 'output'; format?: CliFormat }
+  | { kind: 'capabilities'; projectId?: string; format?: CliFormat }
+  | { kind: 'doctor'; projectId?: string; format?: CliFormat }
+  | ({ kind: 'alias'; command: string; format?: CliFormat } & AliasCall)
 
 /** `legacy` hands the arguments, untouched, to `parseCliCommand`: serve, login, keepalive, and help. */
 export type ParsedCommandLine = { kind: 'legacy' } | OperationCommand
 
 const HELP = { help: { type: 'boolean', short: 'h' } } as const
+const FORMAT = { format: { type: 'string' } } as const
+
+function formatField(values: Record<string, string | boolean | string[] | undefined>): { format?: CliFormat } {
+  const raw = values.format
+  if (raw === undefined) return {}
+  if (typeof raw !== 'string') throw usageError('--format must be json or text.')
+  return { format: parseCliFormatFlag(raw) }
+}
 
 function isOperationName(value: string): value is OperationName {
   return (OPERATION_NAMES as readonly string[]).includes(value)
@@ -50,7 +59,7 @@ function parse(
   try {
     const { values, positionals } = parseArgs({
       args,
-      options: { ...options, ...HELP },
+      options: { ...options, ...HELP, ...FORMAT },
       strict: true,
       allowPositionals: true,
     })
@@ -86,6 +95,7 @@ function parseCall(args: string[]): OperationCommand {
     'call'
   )
   if (values.help === true) return { kind: 'help' }
+  const format = formatField(values)
   if (positionals.length > 1) throw usageError('call takes one tool name.')
   const tool = toolName(positionals[0], 'call')
   const request = values.request
@@ -94,31 +104,42 @@ function parseCall(args: string[]): OperationCommand {
   let source: RequestSource = { from: 'none' }
   if (typeof request === 'string') source = request === '-' ? { from: 'stdin' } : { from: 'file', path: request }
   if (typeof json === 'string') source = { from: 'json', text: json }
-  return { kind: 'call', tool, request: source, progress: values.progress === true }
+  return { kind: 'call', tool, request: source, progress: values.progress === true, ...format }
 }
 
 function parseSchema(args: string[]): OperationCommand {
   const { values, positionals } = parse(args, { input: { type: 'boolean' }, output: { type: 'boolean' } }, 'schema')
   if (values.help === true) return { kind: 'help' }
+  const format = formatField(values)
   if (positionals.length > 1) throw usageError('schema takes one tool name.')
   const tool = toolName(positionals[0], 'schema')
   if ((values.input === true) === (values.output === true))
     throw usageError('schema takes exactly one of --input or --output.')
-  return { kind: 'schema', tool, io: values.input === true ? 'input' : 'output' }
+  return { kind: 'schema', tool, io: values.input === true ? 'input' : 'output', ...format }
 }
 
 function parseCapabilities(args: string[]): OperationCommand {
   const { values, positionals } = parse(args, {}, 'capabilities')
   if (values.help === true) return { kind: 'help' }
+  const format = formatField(values)
   if (positionals.length > 1) throw usageError('capabilities takes at most one projectId.')
-  return positionals[0] === undefined ? { kind: 'capabilities' } : { kind: 'capabilities', projectId: positionals[0] }
+  return {
+    kind: 'capabilities',
+    ...(positionals[0] === undefined ? {} : { projectId: positionals[0] }),
+    ...format,
+  }
 }
 
 function parseDoctor(args: string[]): OperationCommand {
   const { values, positionals } = parse(args, {}, 'doctor')
   if (values.help === true) return { kind: 'help' }
+  const format = formatField(values)
   if (positionals.length > 1) throw usageError('doctor takes at most one projectId.')
-  return positionals[0] === undefined ? { kind: 'doctor' } : { kind: 'doctor', projectId: positionals[0] }
+  return {
+    kind: 'doctor',
+    ...(positionals[0] === undefined ? {} : { projectId: positionals[0] }),
+    ...format,
+  }
 }
 
 /**
@@ -144,6 +165,7 @@ export function parseCommandLine(argv: string[]): ParsedCommandLine {
   const command = alias.words.join(' ')
   const { values, positionals } = parse(argv.slice(alias.words.length), alias.options, command)
   if (values.help === true) return { kind: 'help' }
+  const format = formatField(values)
   expectPositionals(positionals, alias.positionals, command)
-  return { kind: 'alias', command, ...alias.build(positionals, values) }
+  return { kind: 'alias', command, ...alias.build(positionals, values), ...format }
 }

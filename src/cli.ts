@@ -41,7 +41,7 @@ const processIo: CliIo = {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
-  const exitCode = await runCommandLine(argv, processIo)
+  const exitCode = await runCommandLine(argv, processIo, { env: process.env })
   if (exitCode !== 'legacy') {
     // Set, never process.exit(), so stdout is flushed before the process ends.
     process.exitCode = exitCode

@@ -75,7 +75,7 @@ function decisionAlias(action: 'accept' | 'reject', summary: string): AliasComma
   return {
     words: ['tracked-changes', action],
     tool: 'manage_tracked_changes',
-    usage: `tracked-changes ${action} <projectId> <path> --revision <r> --change <id>... --confirm-count <n>`,
+    usage: `tracked-changes ${action} <projectId> <path> --revision <r> --change <id>... --confirm-count <n> [--format json|text]`,
     summary,
     positionals: ['projectId', 'path'],
     options: {
@@ -101,7 +101,7 @@ function tagProjectsAlias(action: 'add' | 'remove', summary: string): AliasComma
   return {
     words: ['tags', action],
     tool: 'manage_tags',
-    usage: `tags ${action} <tagId> --project <id>...`,
+    usage: `tags ${action} <tagId> --project <id>... [--format json|text]`,
     summary,
     positionals: ['tagId'],
     options: { project: { type: 'string', multiple: true } },
@@ -119,7 +119,7 @@ const TAG_ALIASES: readonly AliasCommand[] = [
   {
     words: ['tags', 'create'],
     tool: 'manage_tags',
-    usage: 'tags create <name> [--color <c>]',
+    usage: 'tags create <name> [--color <c>] [--format json|text]',
     summary: 'Create a dashboard tag',
     positionals: ['name'],
     options: { color: { type: 'string' } },
@@ -128,7 +128,7 @@ const TAG_ALIASES: readonly AliasCommand[] = [
   {
     words: ['tags', 'edit'],
     tool: 'manage_tags',
-    usage: 'tags edit <tagId> [--name <n>] [--color <c>]',
+    usage: 'tags edit <tagId> [--name <n>] [--color <c>] [--format json|text]',
     summary: 'Rename or recolour a tag',
     positionals: ['tagId'],
     options: { name: { type: 'string' }, color: { type: 'string' } },
@@ -138,7 +138,7 @@ const TAG_ALIASES: readonly AliasCommand[] = [
   {
     words: ['tags', 'delete'],
     tool: 'manage_tags',
-    usage: 'tags delete <tagId> --confirm-name <name>',
+    usage: 'tags delete <tagId> --confirm-name <name> [--format json|text]',
     summary: 'Delete a tag, never its projects',
     positionals: ['tagId'],
     options: { 'confirm-name': { type: 'string' } },
@@ -155,7 +155,7 @@ export const ALIASES: readonly AliasCommand[] = [
     words: ['projects', 'list'],
     tool: 'list_projects',
     usage:
-      'projects list [--query <q>] [--limit <n>] [--sort lastUpdated|name] [--include-archived] [--include-trashed] [--include-tags] [--tag <name>]',
+      'projects list [--query <q>] [--limit <n>] [--sort lastUpdated|name] [--include-archived] [--include-trashed] [--include-tags] [--tag <name>] [--format json|text]',
     summary: 'List and search projects, newest first',
     positionals: [],
     options: {
@@ -182,7 +182,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['tree'],
     tool: 'get_project_tree',
-    usage: 'tree <projectId> [--include-tags]',
+    usage: 'tree <projectId> [--include-tags] [--format json|text]',
     summary: 'Read the file tree with the root document and compiler',
     positionals: ['projectId'],
     options: { 'include-tags': { type: 'boolean' } },
@@ -192,7 +192,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['files', 'read'],
     tool: 'read_file',
-    usage: 'files read <projectId> <path>',
+    usage: 'files read <projectId> <path> [--format json|text]',
     summary: 'Read a text document and its revision',
     positionals: ['projectId', 'path'],
     options: {},
@@ -201,7 +201,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['files', 'search'],
     tool: 'search_project',
-    usage: 'files search <projectId> <query> [--path <p>] [--case-sensitive] [--limit <n>]',
+    usage: 'files search <projectId> <query> [--path <p>] [--case-sensitive] [--limit <n>] [--format json|text]',
     summary: "Find a literal string in the project's documents, with line, column, and a preview",
     positionals: ['projectId', 'query'],
     options: { path: { type: 'string' }, 'case-sensitive': { type: 'boolean' }, limit: { type: 'string' } },
@@ -218,7 +218,7 @@ export const ALIASES: readonly AliasCommand[] = [
     words: ['files', 'write'],
     tool: 'write_file',
     usage:
-      'files write <projectId> <path> --revision <r> (--content-file <f> | --stdin | --edits-file <f>) [--tracked]',
+      'files write <projectId> <path> --revision <r> (--content-file <f> | --stdin | --edits-file <f>) [--tracked] [--format json|text]',
     summary:
       'Replace a document, or apply targeted edits to it, with a revision-checked write; the text never goes in argv',
     positionals: ['projectId', 'path'],
@@ -253,7 +253,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['files', 'download'],
     tool: 'download_file',
-    usage: 'files download <projectId> <path> <localPath> [--overwrite]',
+    usage: 'files download <projectId> <path> <localPath> [--overwrite] [--format json|text]',
     summary: 'Save a document or binary file locally',
     positionals: ['projectId', 'path', 'localPath'],
     options: { overwrite: { type: 'boolean' } },
@@ -263,7 +263,8 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['sync', 'plan'],
     tool: 'plan_sync',
-    usage: 'sync plan <projectId> <localFolder> [--destination <path>] [--ignore <glob>]... [--verbose] [--progress]',
+    usage:
+      'sync plan <projectId> <localFolder> [--destination <path>] [--ignore <glob>]... [--verbose] [--progress] [--format json|text]',
     summary: 'Compare a local folder with a project folder, changing nothing',
     positionals: ['projectId', 'localFolder'],
     options: {
@@ -289,7 +290,7 @@ export const ALIASES: readonly AliasCommand[] = [
     words: ['sync', 'apply'],
     tool: 'sync_directory',
     usage:
-      'sync apply <projectId> <localFolder> --mode additive|mirror (--plan-token <t> | --unplanned) [--destination <path>] [--ignore <glob>]... [--confirm-delete-count <n>] [--tracked] [--stop-on-error] [--progress]',
+      'sync apply <projectId> <localFolder> --mode additive|mirror (--plan-token <t> | --unplanned) [--destination <path>] [--ignore <glob>]... [--confirm-delete-count <n>] [--tracked] [--stop-on-error] [--progress] [--format json|text]',
     summary: 'Apply a plan: upload what changed, and in mirror mode delete what is gone locally',
     positionals: ['projectId', 'localFolder'],
     options: {
@@ -325,7 +326,7 @@ export const ALIASES: readonly AliasCommand[] = [
     words: ['compile', 'run'],
     tool: 'compile_project',
     usage:
-      'compile run <projectId> [--root <path>] [--draft] [--stop-on-first-error] [--download <localPath>] [--overwrite]',
+      'compile run <projectId> [--root <path>] [--draft] [--stop-on-first-error] [--download <localPath>] [--overwrite] [--format json|text]',
     summary: 'Compile and report the build; --download also saves its PDF',
     positionals: ['projectId'],
     options: {
@@ -355,7 +356,8 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['compile', 'log'],
     tool: 'get_compile_log',
-    usage: 'compile log <projectId> --build-ref <r> [--tail <n>] [--kind latex|bibtex] [--errors-only]',
+    usage:
+      'compile log <projectId> --build-ref <r> [--tail <n>] [--kind latex|bibtex] [--errors-only] [--format json|text]',
     summary: "Read a build's LaTeX or BibTeX log without compiling again",
     positionals: ['projectId'],
     options: {
@@ -380,7 +382,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['compile', 'download'],
     tool: 'download_compile_output',
-    usage: 'compile download <projectId> <localPath> --build-ref <r> [--file <f>] [--overwrite]',
+    usage: 'compile download <projectId> <localPath> --build-ref <r> [--file <f>] [--overwrite] [--format json|text]',
     summary: "Save a build's PDF, or another output file, locally",
     positionals: ['projectId', 'localPath'],
     options: {
@@ -403,7 +405,7 @@ export const ALIASES: readonly AliasCommand[] = [
   {
     words: ['comments', 'list'],
     tool: 'list_comments',
-    usage: 'comments list <projectId> [--status open|resolved|all] [--file <path>] [--author <a>]',
+    usage: 'comments list <projectId> [--status open|resolved|all] [--file <path>] [--author <a>] [--format json|text]',
     summary: 'List review threads with their locations',
     positionals: ['projectId'],
     options: {
@@ -423,7 +425,7 @@ export const ALIASES: readonly AliasCommand[] = [
     words: ['tracked-changes', 'list'],
     tool: 'list_tracked_changes',
     usage:
-      'tracked-changes list <projectId> [--file <path>] [--type insert|delete] [--author <id>] [--limit <n>] [--excerpt-chars <n>]',
+      'tracked-changes list <projectId> [--file <path>] [--type insert|delete] [--author <id>] [--limit <n>] [--excerpt-chars <n>] [--format json|text]',
     summary: 'List tracked changes with their locations and the revision to decide them with',
     positionals: ['projectId'],
     options: {
@@ -450,13 +452,19 @@ export const ALIASES: readonly AliasCommand[] = [
 /** The generic commands, which reach every operation and describe the contracts. */
 export const GENERIC_USAGE = [
   {
-    usage: 'call <tool_name> [--request <file> | --request - | --json <object>] [--progress]',
+    usage: 'call <tool_name> [--request <file> | --request - | --json <object>] [--progress] [--format json|text]',
     summary: 'Run any operation with a JSON request; prints its result',
   },
-  { usage: 'schema <tool_name> (--input | --output)', summary: "Print an operation's input or output JSON Schema" },
-  { usage: 'capabilities [projectId]', summary: 'List operations, effects, the access policy, and exit codes' },
   {
-    usage: 'doctor [projectId]',
+    usage: 'schema <tool_name> (--input | --output) [--format json|text]',
+    summary: "Print an operation's input or output JSON Schema",
+  },
+  {
+    usage: 'capabilities [projectId] [--format json|text]',
+    summary: 'List operations, effects, the access policy, and exit codes',
+  },
+  {
+    usage: 'doctor [projectId] [--format json|text]',
     summary: 'Check, read-only, that the session, Overleaf, and a project socket work with this release',
   },
 ] as const

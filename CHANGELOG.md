@@ -10,7 +10,28 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [1.4.2] - Unreleased
+## [1.5.0] - Unreleased
+
+### Added
+
+- Opt-in plain-text output for the command line (#73): `--format json|text` on every operation
+  command (`call`, `schema`, `capabilities`, `doctor`, and every shorthand) and the
+  `OVERLEAF_CLI_FORMAT` environment variable (read by the command line only, not `AppConfig`).
+  JSON remains the unchanged default and is never switched based on whether stdout is a terminal;
+  `--format` overrides `OVERLEAF_CLI_FORMAT`, an empty or blank variable counts as unset (`json`),
+  and any value other than `json` or `text` fails with `INVALID_ARGUMENT` (exit 2) before opening a
+  session, without repeating the value. In text mode: `projects list` prints an aligned table;
+  `tree` prints an indented tree; `files read` prints the document text as is; `files search` prints
+  `path:line: text` lines; `comments list` and `compile log` print one entry per line; `doctor` and
+  `capabilities` print one check per line; revision-bearing writes (`write_file`, `create_file`,
+  `write_section`, `add_comment`, `set_comment_status`, `manage_tracked_changes`, and
+  `manage_history` `restore_file`) print one summary line with the new revision; and every other
+  operation falls back to the exact JSON bytes it prints in JSON mode. Failed commands leave stdout
+  empty, keep the same exit codes 0 to 7, and write a text block (`error: ...`, indented `details`,
+  and a fixed `hint:` that never suggests a confirm value; exit 5 warns not to re-run and to check
+  the project first) to stderr; `--progress` writes `[progress/total] message` lines to stderr.
+  `serve`, `help`, `login`, and `keepalive` are unchanged and ignore `OVERLEAF_CLI_FORMAT`. Text
+  output can change between minor versions; scripts and Agent Skills continue to use JSON.
 
 ### Documentation
 
