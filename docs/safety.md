@@ -153,7 +153,7 @@ cookie jar, its lock and temporary files, or the browser profile `login` uses as
 no folder sync takes a folder that holds them, whatever the access policy says. The server
 logs no document content, diffs, filenames, quoted context, or review-message bodies.
 
-**Every command has one output shape.** `serve` reserves stdout for MCP protocol frames; the
+**Every command has a fixed output shape; operation commands default to JSON.** `serve` reserves stdout for MCP protocol frames; the
 diagnostics it writes to stderr name a tool and an error code, nothing else. `help` prints plain
 text. Every other command, `login` and `keepalive` included, prints exactly one JSON value on
 stdout when it succeeds, unless `--format text` (or `OVERLEAF_CLI_FORMAT=text`) asks for opt-in

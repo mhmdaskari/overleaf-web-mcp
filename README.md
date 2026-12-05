@@ -108,7 +108,7 @@ npx overleaf-web-mcp files read <projectId> main.tex
 npx overleaf-web-mcp call get_sections --request request.json
 ```
 
-Each command prints one JSON value on stdout, or one JSON error line on stderr, and its exit code says what is safe to do next: 0 complete, 1 failed, 2 fix the call, 3 not allowed, 4 read or plan again, 5 outcome unknown (never re-run it blindly), 6 partial, 7 retry later. Document text goes through a file or stdin, never the command line. The [command line guide](https://mhmdaskari.github.io/overleaf-web-mcp/cli/) has every command and exit code. Three Agent Skills in [`skills/`](https://github.com/mhmdaskari/overleaf-web-mcp/tree/main/skills) use it to revise a manuscript, handle reviewer comments, and sync figures and sources.
+By default each command prints one JSON value on stdout, or one JSON error line on stderr ([plain-text output](https://mhmdaskari.github.io/overleaf-web-mcp/cli/#text-output) is opt-in with `--format text`), and its exit code says what is safe to do next: 0 complete, 1 failed, 2 fix the call, 3 not allowed, 4 read or plan again, 5 outcome unknown (never re-run it blindly), 6 partial, 7 retry later. Document text goes through a file or stdin, never the command line. The [command line guide](https://mhmdaskari.github.io/overleaf-web-mcp/cli/) has every command and exit code. Three Agent Skills in [`skills/`](https://github.com/mhmdaskari/overleaf-web-mcp/tree/main/skills) use it to revise a manuscript, handle reviewer comments, and sync figures and sources.
 
 From TypeScript, `overleaf-web-mcp/core` has one typed method per tool ([TypeScript SDK](https://mhmdaskari.github.io/overleaf-web-mcp/sdk/)):
 
