@@ -14,6 +14,8 @@ import {
 import type { ProgressReporter } from '../contracts/context.js'
 import { isSignInCapable, type OverleafServiceRuntime, type SignInCapable } from '../contracts/service.js'
 import { asMcpError, McpError } from '../core/errors.js'
+import { failureResult as failure, successResult } from './results.js'
+import type { ToolCallExtra } from './tools.js'
 
 /** Key under which 2026-07-28 multi-round-trip sign-in elicitation is requested and answered. */
 export const SIGN_IN_ELICITATION_KEY = 'signIn'
@@ -32,28 +34,28 @@ export const SIGN_IN_ELICITATION_SCHEMA: ElicitRequestFormParams['requestedSchem
       type: 'boolean',
       title: 'Open Overleaf sign-in window',
       description: 'Open a dedicated browser window on this computer to sign in to Overleaf.',
-      default: true,
+      // Unchecked, so a client that fills in defaults (`elicitation.form.applyDefaults`) never turns
+      // an empty accept into a yes.
+      default: false,
     },
   },
   required: ['confirm'],
 }
 
+/**
+ * How long a 2025-era client has to answer the prompt. People answer it, so the SDK's 60-second
+ * request default is too short; this matches the SDK's own legacy input-required shim.
+ */
+export const SIGN_IN_ELICITATION_TIMEOUT_MS = 600_000
+
 /** Result returned by an MCP tool handler: a normal/error tool result or a 2026-07-28 input-required result. */
 export type ToolHandlerResult = Record<string, unknown> | InputRequiredResult
 
-/** Subset of per-request MCP context read for capability detection and dual-era elicitation. */
-export interface ElicitationExtra {
-  mcpReq?:
-    | {
-        id?: string | number | undefined
-        signal?: AbortSignal | undefined
-        envelope?: Readonly<Record<string, unknown>> | undefined
-        inputResponses?: Record<string, unknown> | undefined
-        requestState?: (<T = unknown>() => T | undefined) | undefined
-        elicitInput?: ((params: ElicitRequestFormParams, options?: RequestOptions) => Promise<ElicitResult>) | undefined
-      }
-    | undefined
-}
+/** The per-request MCP context a tool handler receives, read for capability detection and dual-era elicitation. */
+export type ElicitationExtra = ToolCallExtra
+
+/** Runs the operation again, optionally reporting progress through `onProgress` instead of the call's own reporter. */
+export type RetryRead = (onProgress?: ProgressReporter) => Promise<unknown>
 
 export interface SignInElicitationOptions {
   /** Whether the `sign_in` tool is listed on this session, so waiting messages name it only then. */
@@ -73,7 +75,7 @@ export interface SignInElicitationCoordinator {
     toolName: string,
     isReadOnly: boolean,
     extra: ElicitationExtra | undefined,
-    retryRead: () => Promise<unknown>,
+    retryRead: RetryRead,
     onProgress: ProgressReporter | undefined
   ): Promise<ToolHandlerResult | undefined>
   /**
@@ -85,7 +87,7 @@ export interface SignInElicitationCoordinator {
     isReadOnly: boolean,
     error: unknown,
     extra: ElicitationExtra | undefined,
-    retryRead: () => Promise<unknown>,
+    retryRead: RetryRead,
     onProgress: ProgressReporter | undefined
   ): Promise<ToolHandlerResult>
 }
@@ -145,33 +147,41 @@ function isPartialMutationAuthError(error: McpError): boolean {
   )
 }
 
-function structuredSuccess(value: unknown): Record<string, unknown> {
-  return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
-    structuredContent: value,
-  }
-}
+/** The advice SessionRuntime appends to a failed sign-in, which names a tool this session may not list. */
+const SIGN_IN_AGAIN_ADVICE = 'Ask the user before calling sign_in again.'
+const LOGIN_AGAIN_ADVICE = 'Ask the user before trying again, or ask them to run `npx overleaf-web-mcp login`.'
 
-function failure(error: unknown): Record<string, unknown> {
-  const normalized = asMcpError(error)
-  return {
-    isError: true,
-    content: [{ type: 'text', text: JSON.stringify(normalized.toJSON(), null, 2) }],
-  }
+/** Points a failed sign-in's advice at `login` when this session does not list `sign_in`. */
+function signInFailure(error: unknown, offersSignInTool: boolean): unknown {
+  if (offersSignInTool || !(error instanceof McpError) || !error.message.endsWith(SIGN_IN_AGAIN_ADVICE)) return error
+  return new McpError(error.code, `${error.message.slice(0, -SIGN_IN_AGAIN_ADVICE.length)}${LOGIN_AGAIN_ADVICE}`, {
+    retryable: error.retryable,
+    ...(error.details === undefined ? {} : { details: error.details }),
+    cause: error,
+  })
 }
 
 async function completeSignIn(
   runtime: SignInCapable,
   isReadOnly: boolean,
-  retryRead: () => Promise<unknown>,
+  retryRead: RetryRead,
   onProgress: ProgressReporter | undefined,
   offersSignInTool: boolean
 ): Promise<Record<string, unknown>> {
+  // MCP progress must only increase, so the re-run continues where sign-in left off.
+  let last = 0
+  const signInProgress: ProgressReporter | undefined =
+    onProgress === undefined
+      ? undefined
+      : async (progress, total, message) => {
+          last = progress
+          await onProgress(progress, total, message)
+        }
   let signedIn
   try {
-    signedIn = await runtime.signIn(onProgress)
+    signedIn = await runtime.signIn(signInProgress)
   } catch (signInError) {
-    return failure(signInError)
+    return failure(signInFailure(signInError, offersSignInTool))
   }
   if (signedIn.status === 'waiting') {
     const message = offersSignInTool
@@ -188,13 +198,17 @@ async function completeSignIn(
       new McpError(
         'AUTH_EXPIRED',
         'Signed in to Overleaf. This call was not run automatically because it can change state; call it again to proceed.',
-        { details: { reason: 'sign_in_completed' } }
+        { retryable: true, details: { reason: 'sign_in_completed' } }
       )
     )
   }
   try {
-    const value = await retryRead()
-    return structuredSuccess(value)
+    const value = await retryRead(
+      onProgress === undefined
+        ? undefined
+        : async (progress, total, message) => await onProgress(last + progress, last + total, message)
+    )
+    return successResult(value)
   } catch (retryError) {
     return failure(retryError)
   }
@@ -279,6 +293,7 @@ export function createSignInElicitation(
         const requestOptions: RequestOptions = {
           ...(extra?.mcpReq?.signal === undefined ? {} : { signal: extra.mcpReq.signal }),
           ...(extra?.mcpReq?.id === undefined ? {} : { relatedRequestId: extra.mcpReq.id }),
+          timeout: SIGN_IN_ELICITATION_TIMEOUT_MS,
         }
         response = await elicitInput!(
           {

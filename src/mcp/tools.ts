@@ -9,9 +9,9 @@ import type { OperationContext, OperationDiagnostic, ProgressReporter } from '..
 import { OPERATION_NAMES, OPERATIONS, operationContract, type OperationName } from '../contracts/operations.js'
 import { isSignInCapable, type OverleafServiceRuntime, type SignInCapable } from '../contracts/service.js'
 import type { Toolset } from '../contracts/toolsets.js'
-import { asMcpError } from '../core/errors.js'
 import { createOverleafService } from '../service/operations.js'
 import { createSignInElicitation, type ToolHandlerResult } from './elicitation.js'
+import { failureResult, successResult } from './results.js'
 import { SIGN_IN_TOOL } from './sign-in.js'
 
 /** The operations, in order: every tool except the MCP-only ones, and every `call` command and SDK method. */
@@ -107,20 +107,6 @@ function trackedRegistrar(registrar: ToolRegistrar, activity: ToolActivity): Too
   }
 }
 
-function success(value: unknown): Record<string, unknown> {
-  return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
-  }
-}
-
-function failure(error: unknown): Record<string, unknown> {
-  const normalized = asMcpError(error)
-  return {
-    isError: true,
-    content: [{ type: 'text', text: JSON.stringify(normalized.toJSON(), null, 2) }],
-  }
-}
-
 /**
  * Sends `notifications/progress` when the client asked for them with a progress token.
  * Progress is advisory, so a notification that cannot be delivered never fails the call.
@@ -196,12 +182,13 @@ export function registerOverleafTools(
     const isReadOnly = operationContract(name).annotations.readOnlyHint === true
     const run = async (args: unknown, extra: ToolCallExtra | undefined): Promise<ToolHandlerResult> => {
       const onProgress = progressReporter(extra)
-      const execute = () => call(args, { onProgress, onDiagnostic: options.onDiagnostic })
+      // Sign-in elicitation re-runs a read with its own reporter, so progress keeps increasing.
+      const execute = (reporter: ProgressReporter | undefined = onProgress) =>
+        call(args, { onProgress: reporter, onDiagnostic: options.onDiagnostic })
       const resumed = await elicitation.resume(name, isReadOnly, extra, execute, onProgress)
       if (resumed !== undefined) return resumed
       try {
-        const value = await execute()
-        return { ...success(value), structuredContent: value }
+        return successResult(await execute())
       } catch (error) {
         return await elicitation.onError(name, isReadOnly, error, extra, execute, onProgress)
       }
@@ -233,10 +220,9 @@ function registerSignIn(server: ToolRegistrar, runtime: SignInCapable): void {
     },
     async (extra?: ToolCallExtra) => {
       try {
-        const value = await runtime.signIn(progressReporter(extra))
-        return { ...success(value), structuredContent: value }
+        return successResult(await runtime.signIn(progressReporter(extra)))
       } catch (error) {
-        return failure(error)
+        return failureResult(error)
       }
     }
   )

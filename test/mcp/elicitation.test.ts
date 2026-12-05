@@ -16,6 +16,7 @@ import {
   SIGN_IN_ELICITATION_KEY,
   SIGN_IN_ELICITATION_MESSAGE,
   SIGN_IN_ELICITATION_SCHEMA,
+  SIGN_IN_ELICITATION_TIMEOUT_MS,
   supportsFormElicitation,
 } from '../../src/mcp/elicitation.js'
 import { createMcpServer, serveOverStdio } from '../../src/server.js'
@@ -125,7 +126,7 @@ describe('supportsFormElicitation and schema contract', () => {
     expect(Object.keys(SIGN_IN_ELICITATION_SCHEMA.properties)).toEqual(['confirm'])
     expect(SIGN_IN_ELICITATION_SCHEMA.properties.confirm).toMatchObject({
       type: 'boolean',
-      default: true,
+      default: false,
     })
     expect(SIGN_IN_ELICITATION_SCHEMA.required).toEqual(['confirm'])
     const serialized = JSON.stringify(SIGN_IN_ELICITATION_SCHEMA).toLowerCase()
@@ -297,6 +298,35 @@ describe('MCP sign-in elicitation', () => {
     expect(runtime.signIn).toHaveBeenCalledTimes(1)
   })
 
+  test.each([
+    { capabilities: undefined, prompts: false },
+    { capabilities: {}, prompts: false },
+    { capabilities: { elicitation: { url: {} } }, prompts: false },
+    { capabilities: { elicitation: { futureMode: {} } }, prompts: false },
+    { capabilities: { elicitation: {} }, prompts: true },
+    { capabilities: { elicitation: { form: {} } }, prompts: true },
+  ] as Array<{ capabilities: ClientCapabilities | undefined; prompts: boolean }>)(
+    'reads 2025-era initialize capabilities $capabilities (prompts: $prompts)',
+    async ({ capabilities, prompts }) => {
+      const runtime = signInRuntime()
+      const err = expiredError('No session.')
+      const coordinator = createSignInElicitation(runtime, { getClientCapabilities: () => capabilities })
+      const elicitInput = vi.fn(async (): Promise<ElicitResult> => ({ action: 'decline' }))
+
+      const result = await coordinator.onError(
+        'list_projects',
+        true,
+        err,
+        { mcpReq: { elicitInput } },
+        async () => OUTPUTS.list_projects,
+        undefined
+      )
+      expect(parseErrorResult(result as Record<string, unknown>)).toEqual(err.toJSON())
+      expect(elicitInput).toHaveBeenCalledTimes(prompts ? 1 : 0)
+      expect(runtime.signIn).not.toHaveBeenCalled()
+    }
+  )
+
   test.each(
     PROTOCOL_CASES.flatMap(protocol =>
       (
@@ -326,6 +356,55 @@ describe('MCP sign-in elicitation', () => {
       await close()
     }
   )
+
+  test.each(PROTOCOL_CASES)(
+    'opens nothing when a client that applies defaults accepts with empty content ($label)',
+    async ({ clientOptions }) => {
+      const runtime = signInRuntime()
+      const err = expiredError('Session expired.')
+      runtime.account.listProjects.mockRejectedValueOnce(err)
+      const { client, close } = await connectServed(
+        runtime,
+        clientOptions({ elicitation: { form: { applyDefaults: true } } })
+      )
+
+      const handler = vi.fn(async (): Promise<ElicitResult> => ({ action: 'accept', content: {} }))
+      client.setRequestHandler('elicitation/create', handler)
+
+      const result = await client.callTool({ name: 'list_projects', arguments: {} })
+      expect(parseErrorResult(result)).toEqual(err.toJSON())
+      expect(handler).toHaveBeenCalledTimes(1)
+      expect(runtime.signIn).not.toHaveBeenCalled()
+      expect(runtime.account.listProjects).toHaveBeenCalledTimes(1)
+      await close()
+    }
+  )
+
+  test('spends the session budget when a 2026-07-28 client cannot answer the prompt', async () => {
+    const runtime = signInRuntime()
+    const secondErr = expiredError('Still no session saved.')
+    runtime.account.listProjects.mockRejectedValueOnce(expiredError('No session saved.'))
+    runtime.authStatus.mockRejectedValueOnce(secondErr)
+    const { client, close } = await connectServed(runtime, {
+      versionNegotiation: { mode: { pin: '2026-07-28' } },
+      capabilities: { elicitation: { form: {} } },
+    })
+
+    const handler = vi.fn(async (): Promise<ElicitResult> => {
+      throw new Error('Elicitations are disabled by approval_policy')
+    })
+    client.setRequestHandler('elicitation/create', handler)
+
+    await expect(client.callTool({ name: 'list_projects', arguments: {} })).rejects.toThrow()
+    expect(handler).toHaveBeenCalledTimes(1)
+
+    const second = await client.callTool({ name: 'auth_status', arguments: {} })
+    expect(parseErrorResult(second)).toEqual(secondErr.toJSON())
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(runtime.signIn).not.toHaveBeenCalled()
+    expect(runtime.account.listProjects).toHaveBeenCalledTimes(1)
+    await close()
+  })
 
   test('falls back to valid original AUTH_EXPIRED JSON when a 2025-era client rejects elicitation/create (Codex policy-off)', async () => {
     const runtime = signInRuntime()
@@ -487,7 +566,7 @@ describe('MCP sign-in elicitation', () => {
         code: 'AUTH_EXPIRED',
         message:
           'Signed in to Overleaf. This call was not run automatically because it can change state; call it again to proceed.',
-        retryable: false,
+        retryable: true,
         details: { reason: 'sign_in_completed' },
       })
       expect(runtime.signIn).toHaveBeenCalledTimes(1)
@@ -520,7 +599,7 @@ describe('MCP sign-in elicitation', () => {
       code: 'AUTH_EXPIRED',
       message:
         'Signed in to Overleaf. This call was not run automatically because it can change state; call it again to proceed.',
-      retryable: false,
+      retryable: true,
       details: { reason: 'sign_in_completed' },
     })
     expect(runtime.signIn).toHaveBeenCalledTimes(1)
@@ -574,6 +653,39 @@ describe('MCP sign-in elicitation', () => {
       message: 'The Overleaf sign-in window is open. Ask the user to finish signing in, then try again.',
       retryable: false,
       details: { reason: 'sign_in_in_progress', deadline },
+    })
+    expect(parsed.message).not.toContain('sign_in')
+    await close()
+  })
+
+  test('points a failed sign-in at login when OVERLEAF_TOOLSETS hides sign_in', async () => {
+    const signInError = new McpError(
+      'AUTH_EXPIRED',
+      'Chrome closed before Overleaf login completed. Ask the user before calling sign_in again.',
+      { details: { reason: 'browser_closed' } }
+    )
+    const runtime = signInRuntime({
+      signIn: async () => {
+        throw signInError
+      },
+    })
+    runtime.entities.getProjectTree.mockRejectedValueOnce(expiredError())
+    const { client, close } = await connectServed(
+      runtime,
+      { supportedProtocolVersions: ['2025-11-25'], capabilities: { elicitation: { form: {} } } },
+      { toolsets: ['files'] }
+    )
+
+    client.setRequestHandler('elicitation/create', async () => ({ action: 'accept', content: { confirm: true } }))
+
+    const result = await client.callTool({ name: 'get_project_tree', arguments: { projectId: 'p1' } })
+    const parsed = parseErrorResult(result)
+    expect(parsed).toEqual({
+      code: 'AUTH_EXPIRED',
+      message:
+        'Chrome closed before Overleaf login completed. Ask the user before trying again, or ask them to run `npx overleaf-web-mcp login`.',
+      retryable: false,
+      details: { reason: 'browser_closed' },
     })
     expect(parsed.message).not.toContain('sign_in')
     await close()
@@ -763,6 +875,53 @@ describe('MCP sign-in elicitation', () => {
     await close()
   })
 
+  test.each(PROTOCOL_CASES)(
+    'keeps progress increasing from elicited sign-in into the re-run read ($label)',
+    async ({ clientOptions }) => {
+      const runtime = signInRuntime({
+        signIn: async onProgress => {
+          await onProgress?.(5000, 40000, 'Waiting for sign-in')
+          await onProgress?.(10000, 40000, 'Still waiting')
+          return SIGNED_IN
+        },
+      })
+      runtime.sync.planSync
+        .mockRejectedValueOnce(expiredError())
+        .mockImplementationOnce(
+          async (_projectId: string, _folder: string, options?: { onProgress?: ProgressReporter }) => {
+            await options?.onProgress?.(1, 2, 'Read 1 of 2 documents')
+            await options?.onProgress?.(2, 2, 'Read 2 of 2 documents')
+            return OUTPUTS.plan_sync
+          }
+        )
+      const { client, close } = await connectServed(runtime, clientOptions({ elicitation: { form: {} } }))
+
+      client.setRequestHandler('elicitation/create', async () => ({ action: 'accept', content: { confirm: true } }))
+
+      const updates: Array<{ progress: number; total?: number | undefined }> = []
+      const result = await client.callTool(
+        { name: 'plan_sync', arguments: { projectId: 'p1', localFolderPath: '/tmp/paper' } },
+        {
+          onprogress: update => {
+            // On 2026-07-28 the client reports its own input round with no total; only the server's count here.
+            if (update.total !== undefined) updates.push({ progress: update.progress, total: update.total })
+          },
+        }
+      )
+      expect(result.isError).toBeFalsy()
+      expect(updates).toEqual([
+        { progress: 5000, total: 40000 },
+        { progress: 10000, total: 40000 },
+        { progress: 10001, total: 10002 },
+        { progress: 10002, total: 10002 },
+      ])
+      for (let index = 1; index < updates.length; index += 1) {
+        expect(updates[index]!.progress).toBeGreaterThanOrEqual(updates[index - 1]!.progress)
+      }
+      await close()
+    }
+  )
+
   test('guards 2026-07-28 requestState against forged tokens, tool mismatches, and replays', async () => {
     const invalidRequestState = {
       code: 'INVALID_ARGUMENT',
@@ -918,7 +1077,7 @@ describe('MCP sign-in elicitation', () => {
       code: 'AUTH_EXPIRED',
       message:
         'Signed in to Overleaf. This call was not run automatically because it can change state; call it again to proceed.',
-      retryable: false,
+      retryable: true,
       details: { reason: 'sign_in_completed' },
     })
     expect(login).toHaveBeenCalledTimes(1)
@@ -1170,7 +1329,7 @@ describe('MCP sign-in elicitation', () => {
         message: SIGN_IN_ELICITATION_MESSAGE,
         requestedSchema: SIGN_IN_ELICITATION_SCHEMA,
       },
-      { signal: controller.signal, relatedRequestId: 42 }
+      { signal: controller.signal, relatedRequestId: 42, timeout: SIGN_IN_ELICITATION_TIMEOUT_MS }
     )
   })
 

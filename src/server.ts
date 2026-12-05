@@ -24,6 +24,10 @@ export const STDIN_CLOSE_GRACE_MS = 1500
  * the `initialize` result on 2025-era protocol versions and in the `server/discover` result on
  * 2026-07-28, so clients that surface them give the model the safety contract without reading the
  * documentation.
+ *
+ * Sign-in elicitation state, the once-per-session prompt flag and a pending 2026-07-28
+ * continuation, lives on the returned instance, so it assumes one instance per connection, as
+ * `serve` creates.
  */
 export function createMcpServer(
   runtime: OverleafServiceRuntime,
