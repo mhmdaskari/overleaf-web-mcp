@@ -27,6 +27,10 @@ which opens no session, and `SERVER_VERSION` in the SDK say which you have. The 
 
 - **MCP server:** form-mode [sign-in elicitation](tools.md#sign_in) on `AUTH_EXPIRED` for clients
   that declare the capability, once per session, on both 2025-era and `2026-07-28` connections.
+- **Configuration:** [`OVERLEAF_CLI_FORMAT`](configuration.md#reference), the shell default for
+  `--format` (command line only, not an `AppConfig` field).
+- **Command line:** `--format json|text` on every operation command for opt-in
+  [text output](cli.md#text-output), with error hints and plain-text `--progress` lines.
 
 ## 1.4.0
 

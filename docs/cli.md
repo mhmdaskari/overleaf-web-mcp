@@ -1,8 +1,8 @@
 # Command line
 
 Every tool but one is also a command. `overleaf-web-mcp` reaches the same 40 operations as the
-MCP server, through the same service, checks, and safety defaults, and prints one JSON result whose
-exit code says what is safe to do next. Use it from a shell, a script, a CI job, or a coding
+MCP server, through the same service, checks, and safety defaults, and by default prints one JSON
+result ([text output](#text-output) is opt-in) whose exit code says what is safe to do next. Use it from a shell, a script, a CI job, or a coding
 agent that works in a terminal; no MCP client is involved. Three [Agent Skills](#agent-skills)
 build on it.
 
@@ -39,31 +39,31 @@ overleaf-web-mcp login
 overleaf-web-mcp keepalive
 overleaf-web-mcp --help
 
-overleaf-web-mcp call <tool_name> [--request <file> | --request - | --json <object>] [--progress]
-overleaf-web-mcp schema <tool_name> (--input | --output)
-overleaf-web-mcp capabilities [projectId]
-overleaf-web-mcp doctor [projectId]
+overleaf-web-mcp call <tool_name> [--request <file> | --request - | --json <object>] [--progress] [--format json|text]
+overleaf-web-mcp schema <tool_name> (--input | --output) [--format json|text]
+overleaf-web-mcp capabilities [projectId] [--format json|text]
+overleaf-web-mcp doctor [projectId] [--format json|text]
 
-overleaf-web-mcp projects list [--query <q>] [--limit <n>] [--sort lastUpdated|name] [--include-archived] [--include-trashed] [--include-tags] [--tag <name>]
-overleaf-web-mcp tags create <name> [--color <c>]
-overleaf-web-mcp tags edit <tagId> [--name <n>] [--color <c>]
-overleaf-web-mcp tags delete <tagId> --confirm-name <name>
-overleaf-web-mcp tags add <tagId> --project <id>...
-overleaf-web-mcp tags remove <tagId> --project <id>...
-overleaf-web-mcp tree <projectId> [--include-tags]
-overleaf-web-mcp files read <projectId> <path>
-overleaf-web-mcp files search <projectId> <query> [--path <p>] [--case-sensitive] [--limit <n>]
-overleaf-web-mcp files write <projectId> <path> --revision <r> (--content-file <f> | --stdin | --edits-file <f>) [--tracked]
-overleaf-web-mcp files download <projectId> <path> <localPath> [--overwrite]
-overleaf-web-mcp sync plan <projectId> <localFolder> [--destination <path>] [--ignore <glob>]... [--verbose] [--progress]
-overleaf-web-mcp sync apply <projectId> <localFolder> --mode additive|mirror (--plan-token <t> | --unplanned) [--destination <path>] [--ignore <glob>]... [--confirm-delete-count <n>] [--tracked] [--stop-on-error] [--progress]
-overleaf-web-mcp compile run <projectId> [--root <path>] [--draft] [--stop-on-first-error] [--download <localPath>] [--overwrite]
-overleaf-web-mcp compile log <projectId> --build-ref <r> [--tail <n>] [--kind latex|bibtex] [--errors-only]
-overleaf-web-mcp compile download <projectId> <localPath> --build-ref <r> [--file <f>] [--overwrite]
-overleaf-web-mcp comments list <projectId> [--status open|resolved|all] [--file <path>] [--author <a>]
-overleaf-web-mcp tracked-changes list <projectId> [--file <path>] [--type insert|delete] [--author <id>] [--limit <n>] [--excerpt-chars <n>]
-overleaf-web-mcp tracked-changes accept <projectId> <path> --revision <r> --change <id>... --confirm-count <n>
-overleaf-web-mcp tracked-changes reject <projectId> <path> --revision <r> --change <id>... --confirm-count <n>
+overleaf-web-mcp projects list [--query <q>] [--limit <n>] [--sort lastUpdated|name] [--include-archived] [--include-trashed] [--include-tags] [--tag <name>] [--format json|text]
+overleaf-web-mcp tags create <name> [--color <c>] [--format json|text]
+overleaf-web-mcp tags edit <tagId> [--name <n>] [--color <c>] [--format json|text]
+overleaf-web-mcp tags delete <tagId> --confirm-name <name> [--format json|text]
+overleaf-web-mcp tags add <tagId> --project <id>... [--format json|text]
+overleaf-web-mcp tags remove <tagId> --project <id>... [--format json|text]
+overleaf-web-mcp tree <projectId> [--include-tags] [--format json|text]
+overleaf-web-mcp files read <projectId> <path> [--format json|text]
+overleaf-web-mcp files search <projectId> <query> [--path <p>] [--case-sensitive] [--limit <n>] [--format json|text]
+overleaf-web-mcp files write <projectId> <path> --revision <r> (--content-file <f> | --stdin | --edits-file <f>) [--tracked] [--format json|text]
+overleaf-web-mcp files download <projectId> <path> <localPath> [--overwrite] [--format json|text]
+overleaf-web-mcp sync plan <projectId> <localFolder> [--destination <path>] [--ignore <glob>]... [--verbose] [--progress] [--format json|text]
+overleaf-web-mcp sync apply <projectId> <localFolder> --mode additive|mirror (--plan-token <t> | --unplanned) [--destination <path>] [--ignore <glob>]... [--confirm-delete-count <n>] [--tracked] [--stop-on-error] [--progress] [--format json|text]
+overleaf-web-mcp compile run <projectId> [--root <path>] [--draft] [--stop-on-first-error] [--download <localPath>] [--overwrite] [--format json|text]
+overleaf-web-mcp compile log <projectId> --build-ref <r> [--tail <n>] [--kind latex|bibtex] [--errors-only] [--format json|text]
+overleaf-web-mcp compile download <projectId> <localPath> --build-ref <r> [--file <f>] [--overwrite] [--format json|text]
+overleaf-web-mcp comments list <projectId> [--status open|resolved|all] [--file <path>] [--author <a>] [--format json|text]
+overleaf-web-mcp tracked-changes list <projectId> [--file <path>] [--type insert|delete] [--author <id>] [--limit <n>] [--excerpt-chars <n>] [--format json|text]
+overleaf-web-mcp tracked-changes accept <projectId> <path> --revision <r> --change <id>... --confirm-count <n> [--format json|text]
+overleaf-web-mcp tracked-changes reject <projectId> <path> --revision <r> --change <id>... --confirm-count <n> [--format json|text]
 ```
 
 `serve`, `login`, `keepalive`, and `--help` are the server and session commands; `serve` is the
@@ -190,18 +190,19 @@ no JSON code, where the command line and the SDK report `INVALID_ARGUMENT` with 
 
 ## Output
 
-On success an operation command prints exactly one JSON value on stdout, indented, with a
-trailing newline: the tool's result, the same object the MCP server returns as
+By default, on success an operation command prints exactly one JSON value on stdout, indented, with
+a trailing newline: the tool's result, the same object the MCP server returns as
 `structuredContent` and the [SDK](sdk.md) method resolves with. stderr stays empty unless
-`--progress` was given.
+`--progress` was given. Pass `--format text` (or set `OVERLEAF_CLI_FORMAT=text`) for opt-in
+[text output](#text-output). <!-- md:version 1.5.0 -->
 
 `doctor` is the exception: it prints its report on stdout whether it exits 0 or 1
 ([checking an install](#checking-an-install)).
 
 On failure stdout stays empty, and stderr gets exactly one line,
-`{ "code", "message", "retryable", "details"? }`, the same error the MCP server returns. Messages
-never repeat option values or request content; they can name local paths you supplied. The codes
-are listed in the [safety model](safety.md#error-codes).
+`{ "code", "message", "retryable", "details"? }`, the same error the MCP server returns (or a
+plain-text error block in text mode). Messages never repeat option values or request content; they
+can name local paths you supplied. The codes are listed in the [safety model](safety.md#error-codes).
 
 ### Progress
 
@@ -214,9 +215,66 @@ one JSON line to stderr per step:
 {"progress":{"progress":3,"total":12,"message":"Handled 3 of 12 files"}}
 ```
 
+In text mode (`--format text` or `OVERLEAF_CLI_FORMAT=text`), each step is written to stderr as one
+plain line instead (`[3/12] Handled 3 of 12 files`). <!-- md:version 1.5.0 -->
+
 `plan_sync`, `sync_directory`, `batch_upload`, and `delete_entities` report progress; other
 operations write none. Messages hold counts only, never file names. The result still goes to
-stdout as one JSON value; on failure the error is the last line on stderr.
+stdout; on failure the error is written after any progress lines on stderr.
+
+### Text output
+
+<!-- md:version 1.5.0 -->
+
+JSON stays the default output format, and the command line never chooses text output based on
+whether stdout is a terminal: agents often run commands under a pseudo-terminal, so a caller that
+does not opt in always gets JSON. People using the command line interactively can opt into
+plain-text output with `--format text` on any operation command (`call`, `schema`, `capabilities`,
+`doctor`, and every shorthand), or by exporting `OVERLEAF_CLI_FORMAT=text` in the shell.
+
+- **Precedence and validation:** An explicit `--format json` or `--format text` is used without
+  reading `OVERLEAF_CLI_FORMAT`. Only without `--format` is the variable read: empty or
+  whitespace-only counts as unset (`json`), and any value other than `json` or `text` fails with
+  `INVALID_ARGUMENT` (exit 2) before any session is opened, without echoing the value.
+- **Rendered results:**
+    - `projects list` (`list_projects`): an aligned table of name, id, status (`archived`,
+      `trashed`, both, or `-`), and last updated (`-` when absent), with a tags column when any
+      project has tags and a `showing N of M; pass --limit` line when the limit left projects out.
+    - `tree` (`get_project_tree`): an indented tree, with trailing `/` on folders and `(root)` on the
+      root document.
+    - `files read` (`read_file`): the document's text as is, with no quotes or added newline.
+    - `files search` (`search_project`): `path:line: text` lines.
+    - `comments list` (`list_comments`) and `compile log` (`get_compile_log`): one entry per line.
+    - `doctor` and `capabilities`: one check per line (`doctor` still writes to stdout with empty
+      stderr on exit 1, and names no project, file, or person; `capabilities` never prints the
+      session path).
+    - Revision-bearing writes (`write_file`, `create_file`, `write_section`, `add_comment`,
+      `set_comment_status`, `manage_tracked_changes`, and `manage_history` `restore_file`): one line
+      saying what changed, with the new revision.
+    - Every other operation (`schema`, `auth_status`, `sync plan`, `sync apply`, `compile run`, and
+      the rest) falls back to the exact JSON bytes it prints in JSON mode.
+- **Errors and hints:** On failure stdout stays empty and the exit code is unchanged. stderr prints
+  a short block with the message, error code, exit code, each `details` entry as `key: value`, and
+  a `hint:` line from a fixed table derived from the [error table](safety.md#error-codes):
+
+    ```text
+    error: Overleaf could not find this project. (NOT_FOUND, exit 1)
+      reason: project_not_found
+    hint: check the project id with `overleaf-web-mcp projects list`.
+    ```
+
+    An exit 5 failure (`OUTCOME_UNKNOWN` or an unknown write outcome) always advises checking the
+    project first and never re-running blindly. Hints never suggest anything that supplies a confirm
+    value.
+
+- **Control characters:** Control characters in rendered names, comments, previews, error
+  messages, `details` values, and progress lines are shown as U+FFFD, so remote text cannot send escape sequences to the terminal; `files read` and
+  `compile log` print content unchanged, as `cat` would.
+- **Unchanged commands and rules:** `serve`, `help`, `login`, and `keepalive` stay unchanged and
+  ignore `OVERLEAF_CLI_FORMAT`. Text mode keeps the same secrecy, no-prompt, and no-retry rules as
+  JSON mode: it never prints cookies or the session path, never prompts, and never retries writes.
+- **Stability:** Text output is for people and can change between minor versions. Scripts,
+  automation, and agents must use JSON (the default, or explicit `--format json`).
 
 ### Server and session commands
 
@@ -374,8 +432,8 @@ a `projectId` every check from `policy.project` on is skipped and no project soc
 `doctor` exits 0 when no check failed or was unsupported, and 1 otherwise. It is the one command
 whose report is printed even when it exits 1: the report is its result, so stdout holds it and
 stderr stays empty. An environment variable that cannot be read, or a `projectId` with a
-character no project id has, fails before any check, as a usage error: no report, the usual one
-JSON error line on stderr, and exit 2. A well-formed id of no project fails at `joinProject`.
+character no project id has, fails before any check, as a usage error: no report, the usual error
+on stderr (one JSON line, or a text block with `--format text`), and exit 2. A well-formed id of no project fails at `joinProject`.
 `doctor` never writes anything: no OT update, upload, or other change is sent. Each request is
 tried once, so a passing failure shows as it is, and requests are paced by
 `OVERLEAF_MIN_REQUEST_INTERVAL_MS`. Checking a project joins its socket, which shows the account

@@ -47,11 +47,12 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - Never log or return cookies, document content, diffs, filenames, quoted context, or review
   message bodies. Under `serve`, stdout carries MCP protocol frames only. `help` prints plain text.
   Every other command, `login`, `keepalive`, and every operation command, prints exactly one JSON
-  value on stdout. A failed operation command leaves stdout empty and writes exactly one stderr
-  line, `{ code, message, retryable, details? }`; otherwise its stderr stays empty unless
-  `--progress` asked for JSON progress lines. `doctor` is the one exception: its report is its
-  result, printed on stdout with stderr empty even when a check fails and it exits 1. `login`
-  keeps its plain-text status lines on stderr.
+  value on stdout, unless `--format text` (or `OVERLEAF_CLI_FORMAT=text`) asks otherwise on an
+  operation command. A failed operation command leaves stdout empty and writes exactly one stderr
+  line, `{ code, message, retryable, details? }` (or a plain-text error block in text mode);
+  otherwise its stderr stays empty unless `--progress` asked for progress lines. `doctor` is the
+  one exception: its report is its result, printed on stdout with stderr empty even when a check
+  fails and it exits 1. `login` keeps its plain-text status lines on stderr.
   Diagnostics go to stderr as JSON, and only `src/cli.ts` writes them: `src/cli/` writes through
   the `CliIo` streams it is handed.
 - Nothing runs caller-supplied code with access to the saved session: no eval, script, or plugin
@@ -94,7 +95,8 @@ Windows and macOS with Node 24, for every push and pull request. For the docs si
 - Tool names, input schemas, result shapes, and error codes are the public contract, and so are
   the MCP prompt names and arguments, the CLI's command names, flags, request format, output
   framing, and exit codes, and the `overleaf-web-mcp/core` surface `docs/sdk.md` lists as stable,
-  and the `capabilities` report.
+  and the `capabilities` report. The rendered text of `--format text` is for people and is not
+  part of the contract; the flag, the variable, the exit codes, and which stream carries what are.
   Any change is listed in `CHANGELOG.md` under the next version.
 - Every result validates against its operation's `outputSchema` on every return path and carries
   no key the schema does not declare. zod drops an undeclared key without failing, so the
@@ -237,7 +239,10 @@ Each addition touches several files, and the tests fail until they agree.
 - **An environment variable:** `readConfig` in `src/config.ts`, a test in
   `test/http/config.test.ts`, and the table in `docs/configuration.md`. A new `AppConfig` field
   is optional, because `AppConfig` is stable and callers build it by hand; the runtime applies the
-  same default as `readConfig`.
+  same default as `readConfig`. A variable that only changes how the command line presents its
+  output, as `OVERLEAF_CLI_FORMAT` does, is read in `src/cli/` from the `env` that `src/cli.ts`
+  passes to `runCommandLine`, tested in `test/cli/`, and listed in `docs/configuration.md`; it
+  never goes in `readConfig` or `AppConfig`.
 - **A generic command:** its usage line in `GENERIC_USAGE` and its first word in
   `OPERATION_COMMAND_WORDS` (both in `src/cli/commands.ts`; without the word the command is
   treated as unknown), a parser and a `ParsedCommandLine` kind in `src/cli/parse.ts`, a case in

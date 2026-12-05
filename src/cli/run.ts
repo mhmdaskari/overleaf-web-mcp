@@ -15,6 +15,17 @@ import { createOverleafService } from '../service/operations.js'
 import { buildCapabilities, type ProjectLookup } from './capabilities.js'
 import { doctorExitCode, runDoctor, type DoctorDependencies } from './doctor.js'
 import { exitCodeForError, exitCodeForResult } from './exit-codes.js'
+import {
+  formatCapabilitiesText,
+  formatDoctorText,
+  formatErrorText,
+  formatOperationResultText,
+  formatProgressText,
+  peekFormatFromArgv,
+  readCliFormat,
+  safeReadCliFormat,
+  type CliFormat,
+} from './format.js'
 import { operationJsonSchema } from './json-schema.js'
 import { parseCommandLine, type OperationCommand, type RequestSource } from './parse.js'
 
@@ -42,6 +53,14 @@ export interface CliDependencies {
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
+}
+
+function writeError(io: CliIo, failure: McpError, exitCode: number, format: CliFormat): void {
+  io.stderr(format === 'text' ? formatErrorText(failure, exitCode) : `${JSON.stringify(failure.toJSON())}\n`)
+}
+
+function resolveFormat(flag: CliFormat | undefined, env: NodeJS.ProcessEnv | undefined): CliFormat {
+  return flag ?? readCliFormat(env)
 }
 
 function parseJsonObject(text: string, source: string): Record<string, unknown> {
@@ -109,11 +128,15 @@ async function readEditsFile(path: string): Promise<unknown[]> {
   return value as unknown[]
 }
 
-function progressContext(io: CliIo, enabled: boolean): OperationContext {
+function progressContext(io: CliIo, enabled: boolean, format: CliFormat): OperationContext {
   if (!enabled) return {}
   return {
     onProgress: async (progress, total, message) => {
-      io.stderr(`${JSON.stringify({ progress: { progress, total, message } })}\n`)
+      io.stderr(
+        format === 'text'
+          ? formatProgressText(progress, total, message)
+          : `${JSON.stringify({ progress: { progress, total, message } })}\n`
+      )
       await Promise.resolve()
     },
   }
@@ -149,7 +172,8 @@ async function runOperation(
   command: Extract<OperationCommand, { kind: 'call' | 'alias' }>,
   io: CliIo,
   dependencies: CliDependencies,
-  run: Run
+  run: Run,
+  format: CliFormat
 ): Promise<number> {
   run.operation = command.tool
   let raw: Record<string, unknown>
@@ -170,7 +194,7 @@ async function runOperation(
           overwrite: command.download.overwrite,
         })
       : undefined
-  const context = progressContext(io, command.progress)
+  const context = progressContext(io, command.progress, format)
   const result = await withRuntime(dependencies, run, async runtime => {
     const service = createOverleafService(runtime)
     const call = service[command.tool] as (input: unknown, context: OperationContext) => Promise<unknown>
@@ -189,7 +213,9 @@ async function runOperation(
       return { status: 'partial', compile: value, download: null, downloadError: asMcpError(error).toJSON() }
     }
   })
-  io.stdout(json(result))
+  const text =
+    format === 'text' && download === undefined ? formatOperationResultText(command.tool, result, input) : undefined
+  io.stdout(text ?? json(result))
   return exitCodeForResult(result)
 }
 
@@ -197,7 +223,8 @@ async function runCapabilities(
   projectId: string | undefined,
   io: CliIo,
   dependencies: CliDependencies,
-  run: Run
+  run: Run,
+  format: CliFormat
 ): Promise<number> {
   const config = readConfig(dependencies.env)
   // The policy is resolved as every other command resolves it, local paths only, so a root that
@@ -226,45 +253,52 @@ async function runCapabilities(
       })
     }
   }
-  io.stdout(json(buildCapabilities(config, lookup)))
+  const report = buildCapabilities(config, lookup)
+  io.stdout(format === 'text' ? formatCapabilitiesText(report) : json(report))
   return 0
 }
 
 /**
- * Runs an operation command and returns its exit code. Success prints exactly one JSON value on
- * stdout; failure leaves stdout empty and prints one line of `{ code, message, retryable, details? }`
- * on stderr. Nothing here prompts, opens a browser, supplies a confirmation, or retries.
+ * Runs an operation command and returns its exit code. By default, success prints exactly one JSON
+ * value on stdout and failure leaves stdout empty with one line of `{ code, message, retryable,
+ * details? }` on stderr; `--format text` (or `OVERLEAF_CLI_FORMAT=text`) opts into plain text.
+ * Nothing here prompts, opens a browser, supplies a confirmation, or retries.
  */
 export async function runOperationCommand(
   command: OperationCommand,
   io: CliIo,
   dependencies: CliDependencies = {}
 ): Promise<number> {
+  if (command.kind === 'help') {
+    io.stdout(renderHelp())
+    return 0
+  }
   const run: Run = {}
+  let format: CliFormat = command.format ?? safeReadCliFormat(dependencies.env) ?? 'json'
   try {
+    // Validated before any session or config read so an invalid OVERLEAF_CLI_FORMAT exits 2 cleanly.
+    format = resolveFormat(command.format, dependencies.env)
     switch (command.kind) {
-      case 'help':
-        io.stdout(renderHelp())
-        return 0
       case 'schema':
         io.stdout(json(operationJsonSchema(command.tool, command.io)))
         return 0
       case 'capabilities':
-        return await runCapabilities(command.projectId, io, dependencies, run)
+        return await runCapabilities(command.projectId, io, dependencies, run, format)
       case 'doctor': {
         if (command.projectId !== undefined) assertPathSafeId(command.projectId, 'projectId')
         const report = await runDoctor(readConfig(dependencies.env), command.projectId, dependencies.doctor)
-        io.stdout(json(report))
+        io.stdout(format === 'text' ? formatDoctorText(report) : json(report))
         return doctorExitCode(report)
       }
       case 'call':
       case 'alias':
-        return await runOperation(command, io, dependencies, run)
+        return await runOperation(command, io, dependencies, run, format)
     }
   } catch (error) {
     const failure = asMcpError(error)
-    io.stderr(`${JSON.stringify(failure.toJSON())}\n`)
-    return exitCodeForError(failure, run.operation)
+    const exitCode = exitCodeForError(failure, run.operation)
+    writeError(io, failure, exitCode, format)
+    return exitCode
   }
 }
 
@@ -282,8 +316,10 @@ export async function runCommandLine(
     command = parseCommandLine(argv)
   } catch (error) {
     const failure = asMcpError(error)
-    io.stderr(`${JSON.stringify(failure.toJSON())}\n`)
-    return exitCodeForError(failure)
+    const exitCode = exitCodeForError(failure)
+    const format = peekFormatFromArgv(argv) ?? safeReadCliFormat(dependencies.env) ?? 'json'
+    writeError(io, failure, exitCode, format)
+    return exitCode
   }
   if (command.kind === 'legacy') return 'legacy'
   return await runOperationCommand(command, io, dependencies)

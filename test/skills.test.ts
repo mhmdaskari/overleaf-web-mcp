@@ -52,6 +52,26 @@ const RESERVED_NAME_WORDS = PRODUCT_NAMES.slice(0, 2)
 /** Mentions the skills must never make: the MCP SDK, repository internals, and the saved session file. */
 const FORBIDDEN_TEXT = ['@modelcontextprotocol', 'src/', 'cookie']
 
+/** Skills rely on JSON output and must never ask for plain-text output. */
+const FORBIDDEN_TEXT_FORMAT = /--format(?:=|\s+)['"]?text\b|OVERLEAF_CLI_FORMAT\s*=\s*['"]?text\b/iu
+
+function assertNoTextFormat(text: string, invocations: readonly Invocation[]): void {
+  if (FORBIDDEN_TEXT_FORMAT.test(text)) {
+    throw new Error('skills must use JSON output and never --format text or OVERLEAF_CLI_FORMAT=text')
+  }
+  for (const { parsed, source } of invocations) {
+    if (
+      parsed.kind !== 'legacy' &&
+      parsed.kind !== 'help' &&
+      parsed.kind !== 'login' &&
+      parsed.kind !== 'error' &&
+      parsed.format === 'text'
+    ) {
+      throw new Error(`skill command uses --format text: ${source}`)
+    }
+  }
+}
+
 interface Skill {
   folder: string
   text: string
@@ -316,6 +336,15 @@ describe.each(folders)('skills/%s/SKILL.md', folder => {
     for (const word of PRODUCT_NAMES) expect(new RegExp(`\\b${word}\\b`, 'iu').test(skill.text)).toBe(false)
   })
 
+  test('never uses --format text, keeping JSON output for agents and scripts', () => {
+    expect(() =>
+      assertNoTextFormat(
+        skill.text,
+        invocations.map(entry => entry.invocation)
+      )
+    ).not.toThrow()
+  })
+
   test('fences code only as bash or json, the two kinds the checks below read', () => {
     for (const item of items) if (item.kind === 'block') expect(['bash', 'json'], item.text).toContain(item.lang)
   })
@@ -410,6 +439,34 @@ describe.each(folders)('skills/%s/SKILL.md', folder => {
       if (invocationsIn(item).some(({ parsed }) => parsed.kind === 'call' && parsed.tool === 'write_file'))
         written = true
     }
+  })
+})
+
+describe('skill text-format guard', () => {
+  test.each([
+    ['--format text', `\`\`\`bash\n${PREFIX} projects list --format text\n\`\`\``],
+    ['--format=text', `\`\`\`bash\n${PREFIX} projects list --format=text\n\`\`\``],
+    ["--format 'text'", `\`\`\`bash\n${PREFIX} projects list --format 'text'\n\`\`\``],
+    ['OVERLEAF_CLI_FORMAT=text', `\`\`\`bash\nOVERLEAF_CLI_FORMAT=text ${PREFIX} projects list\n\`\`\``],
+    ['prose --format text', 'Pass `--format text` when listing projects.'],
+  ])('fails on a synthetic skill that uses %s', (_label, body) => {
+    const { items } = codeItems(body)
+    const found = items.flatMap(item => invocationsIn(item))
+    expect(() => assertNoTextFormat(body, found)).toThrow(/JSON output|--format text/u)
+  })
+
+  // Shell quoting the regex does not see through; only the parsed command catches these.
+  test.each([
+    ["--format te''xt", `\`\`\`bash\n${PREFIX} projects list --format te''xt\n\`\`\``],
+    ["'--format' text", `\`\`\`bash\n${PREFIX} projects list '--format' text\n\`\`\``],
+    ["'--format=t'ext", `\`\`\`bash\n${PREFIX} projects list '--format=t'ext\n\`\`\``],
+  ])('the parsed command catches %s, which gets past the text check', (_label, body) => {
+    expect(FORBIDDEN_TEXT_FORMAT.test(body)).toBe(false)
+    const { items } = codeItems(body)
+    const found = items.flatMap(item => invocationsIn(item))
+    expect(found).toHaveLength(1)
+    expect(found[0]!.parsed).toMatchObject({ format: 'text' })
+    expect(() => assertNoTextFormat(body, found)).toThrow(/^skill command uses --format text: /u)
   })
 })
 

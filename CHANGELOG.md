@@ -14,6 +14,27 @@ such change is listed.
 
 ### Added
 
+- Opt-in plain-text output for the command line (#73): `--format json|text` on every operation
+  command (`call`, `schema`, `capabilities`, `doctor`, and every shorthand) and the
+  `OVERLEAF_CLI_FORMAT` environment variable (read by the command line only, not `AppConfig`).
+  JSON remains the unchanged default and is never switched based on whether stdout is a terminal.
+  An explicit `--format` is used without reading `OVERLEAF_CLI_FORMAT`; only without `--format` is
+  the variable read, an empty or blank value counts as unset (`json`), and any value other than
+  `json` or `text` fails with `INVALID_ARGUMENT` (exit 2) before opening a session, without
+  repeating the value. In text mode: `projects list` prints an aligned table;
+  `tree` prints an indented tree; `files read` prints the document text as is; `files search` prints
+  `path:line: text` lines; `comments list` and `compile log` print one entry per line; `doctor` and
+  `capabilities` print one check per line; revision-bearing writes (`write_file`, `create_file`,
+  `write_section`, `add_comment`, `set_comment_status`, `manage_tracked_changes`, and
+  `manage_history` `restore_file`) print one summary line with the new revision; and every other
+  operation falls back to the exact JSON bytes it prints in JSON mode. Control characters in
+  rendered names, comments, previews, error blocks, and progress lines are shown as U+FFFD;
+  `files read` and `compile log` print content unchanged. Failed commands leave stdout empty,
+  keep the same exit codes 0 to 7, and write a text block (`error: ...`, indented `details`,
+  and a fixed `hint:` that never suggests a confirm value; exit 5 warns not to re-run and to check
+  the project first) to stderr; `--progress` writes `[progress/total] message` lines to stderr.
+  `serve`, `help`, `login`, and `keepalive` are unchanged and ignore `OVERLEAF_CLI_FORMAT`. Text
+  output can change between minor versions; scripts and Agent Skills continue to use JSON.
 - MCP form-mode sign-in elicitation (#66). When an operation tool fails with `AUTH_EXPIRED` on a
   client that declares form-mode elicitation (`elicitation.form`, or legacy bare `elicitation: {}`;
   not URL-only `elicitation.url`), the server asks the user directly once per session with an
