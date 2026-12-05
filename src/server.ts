@@ -31,7 +31,10 @@ export function createMcpServer(
   options: ToolRegistrationOptions = {}
 ): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: SERVER_INSTRUCTIONS })
-  registerOverleafTools(server as unknown as Parameters<typeof registerOverleafTools>[0], runtime, activity, options)
+  registerOverleafTools(server as unknown as Parameters<typeof registerOverleafTools>[0], runtime, activity, {
+    ...options,
+    getClientCapabilities: options.getClientCapabilities ?? (() => server.server.getClientCapabilities()),
+  })
   registerCompileResources(
     server as unknown as ResourceRegistrar,
     runtime,

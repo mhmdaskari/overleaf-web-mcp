@@ -9,7 +9,7 @@ import { readConfig } from '../src/config.js'
 import { McpError } from '../src/core/errors.js'
 import { SERVER_INSTRUCTIONS } from '../src/mcp/instructions.js'
 import { promptTools, renderWorkflowPrompt, WORKFLOW_PROMPTS } from '../src/mcp/prompts.js'
-import { LISTED_TOOL_NAMES, ToolActivity, type ToolCallExtra } from '../src/mcp/tools.js'
+import { LISTED_TOOL_NAMES, ToolActivity, type ToolCallExtra, type ToolRegistrationOptions } from '../src/mcp/tools.js'
 import { createMcpServer, runStdioServer, SERVER_NAME, serveOverStdio } from '../src/server.js'
 
 function fakeRuntime() {
@@ -613,12 +613,21 @@ describe('protocol eras', () => {
     await connection.close()
   })
 
-  test('tools read the progress token and notifier where the SDK puts them', () => {
-    // Compile-time guard: npm run check fails if ServerContext.mcpReq loses `_meta` or `notify`, or
-    // either stops matching what ToolCallExtra reads. The progress tests cover it at run time.
-    type Provided = Pick<ServerContext['mcpReq'], '_meta' | 'notify'>
+  test('tools read progress and elicitation context where the SDK puts them', () => {
+    // Compile-time guard: npm run check fails if ServerContext.mcpReq loses any progress or
+    // elicitation field, or McpServer.server loses getClientCapabilities, or their shapes drift
+    // from ToolCallExtra / ToolRegistrationOptions. The progress and elicitation tests cover them
+    // at run time.
+    type Provided = Pick<
+      ServerContext['mcpReq'],
+      '_meta' | 'notify' | 'elicitInput' | 'envelope' | 'inputResponses' | 'requestState' | 'signal' | 'id'
+    >
     const read = (fields: Provided): NonNullable<ToolCallExtra['mcpReq']> => fields
+    const capabilities = (
+      getter: McpServer['server']['getClientCapabilities']
+    ): NonNullable<ToolRegistrationOptions['getClientCapabilities']> => getter
     expect(read).toBeTypeOf('function')
+    expect(capabilities).toBeTypeOf('function')
   })
 })
 

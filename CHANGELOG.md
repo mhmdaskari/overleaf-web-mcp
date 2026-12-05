@@ -10,7 +10,30 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [1.4.2] - Unreleased
+## [1.5.0] - Unreleased
+
+### Added
+
+- MCP form-mode sign-in elicitation (#66). When an operation tool fails with `AUTH_EXPIRED` on a
+  client that declares form-mode elicitation (`elicitation.form`, or legacy bare `elicitation: {}`;
+  not URL-only `elicitation.url`), the server asks the user directly once per session with an
+  explicit boolean confirmation whether to open the Overleaf sign-in browser window on this
+  computer, requesting no passwords, tokens, or cookies. It works on both 2025-era connections (via
+  `elicitation/create`) and `2026-07-28` connections (via multi-round-trip `input_required` with a
+  single-use `requestState` nonce bound to the tool call).
+
+    - Accepting with confirmation runs the same sign-in flow as `sign_in` (forwarding progress
+      notifications where supported). If sign-in finishes, a read-only tool runs once more and
+      returns its schema-valid result; a tool that can change state is never retried automatically
+      and returns `AUTH_EXPIRED` with `details.reason: "sign_in_completed"`. If the browser sign-in
+      is still waiting, the call returns `AUTH_EXPIRED` with `details: { reason:
+      "sign_in_in_progress", deadline }`. If sign-in fails, its normalized error is returned.
+    - Clients without form-mode elicitation, or that decline, cancel, reject the request, or leave
+      confirmation unchecked, open nothing and receive the original `AUTH_EXPIRED` JSON unchanged.
+    - Elicitation never runs from `sign_in` itself, when `AUTH_EXPIRED` already reports
+      `details.reason: "sign_in_in_progress"`, when `details` carries partial-mutation fields
+      (`projectId`, `applied`, `created`, or `outcome`), on non-`SignInCapable` runtimes, or when
+      `OVERLEAF_ALLOWED_EFFECTS` omits `sign-in`.
 
 ### Documentation
 

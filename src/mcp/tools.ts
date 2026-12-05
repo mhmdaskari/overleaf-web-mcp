@@ -1,9 +1,17 @@
+import type {
+  ClientCapabilities,
+  ElicitRequestFormParams,
+  ElicitResult,
+  RequestOptions,
+} from '@modelcontextprotocol/server'
+
 import type { OperationContext, OperationDiagnostic, ProgressReporter } from '../contracts/context.js'
-import { OPERATION_NAMES, OPERATIONS, type OperationName } from '../contracts/operations.js'
+import { OPERATION_NAMES, OPERATIONS, operationContract, type OperationName } from '../contracts/operations.js'
 import { isSignInCapable, type OverleafServiceRuntime, type SignInCapable } from '../contracts/service.js'
 import type { Toolset } from '../contracts/toolsets.js'
 import { asMcpError } from '../core/errors.js'
 import { createOverleafService } from '../service/operations.js'
+import { createSignInElicitation, type ToolHandlerResult } from './elicitation.js'
 import { SIGN_IN_TOOL } from './sign-in.js'
 
 /** The operations, in order: every tool except the MCP-only ones, and every `call` command and SDK method. */
@@ -18,13 +26,20 @@ export const LISTED_TOOL_NAMES: readonly string[] = OPERATION_NAMES.flatMap(name
 )
 
 /**
- * The part of the SDK's per-request context (`ServerContext.mcpReq`) a tool uses: the progress
- * token the client sent in `_meta` and the notifier bound to this request.
+ * The part of the SDK's per-request context (`ServerContext.mcpReq`) a tool uses: progress
+ * reporting (`_meta`, `notify`) and dual-era sign-in elicitation (`id`, `signal`, `envelope`,
+ * `inputResponses`, `requestState`, `elicitInput`).
  */
 export interface ToolCallExtra {
   mcpReq?:
     | {
+        id?: string | number | undefined
+        signal?: AbortSignal | undefined
         _meta?: { progressToken?: string | number | undefined } | undefined
+        envelope?: Readonly<Record<string, unknown>> | undefined
+        inputResponses?: Record<string, unknown> | undefined
+        requestState?: (<T = unknown>() => T | undefined) | undefined
+        elicitInput?: ((params: ElicitRequestFormParams, options?: RequestOptions) => Promise<ElicitResult>) | undefined
         notify?: (notification: {
           method: 'notifications/progress'
           params: { progressToken: string | number; progress: number; total?: number; message?: string }
@@ -37,7 +52,7 @@ interface ToolRegistrar {
   registerTool(
     name: string,
     config: Record<string, unknown>,
-    handler: (args: any, extra?: any) => Promise<Record<string, unknown>>
+    handler: (args: any, extra?: any) => Promise<ToolHandlerResult>
   ): unknown
 }
 
@@ -131,6 +146,8 @@ export interface ToolRegistrationOptions {
   onDiagnostic?: ((diagnostic: OperationDiagnostic) => void) | undefined
   /** Registers only the tools of these groups, from `OVERLEAF_TOOLSETS`; absent registers every tool. */
   toolsets?: readonly Toolset[] | undefined
+  /** Reads the `initialize`-scoped client capabilities on 2025-era connections. */
+  getClientCapabilities?: (() => ClientCapabilities | undefined) | undefined
 }
 
 /** Whether `sign_in` is offered: a runtime that can sign in, the account toolset, and the `sign-in` effect. */
@@ -167,20 +184,26 @@ export function registerOverleafTools(
 ): void {
   const server = activity === undefined ? registrar : trackedRegistrar(registrar, activity)
   const service = createOverleafService(runtime)
+  const elicitation = createSignInElicitation(runtime, {
+    offersSignInTool: offersSignIn(options, runtime),
+    getClientCapabilities: options.getClientCapabilities,
+  })
   for (const name of OPERATION_NAMES) {
     const contract = OPERATIONS[name]
     // A tool left out is never registered, so the SDK refuses a call to it as an unknown tool.
     if (options.toolsets !== undefined && !options.toolsets.includes(contract.toolset)) continue
     const call = service[name] as (input: unknown, context: OperationContext) => Promise<unknown>
-    const run = async (args: unknown, extra: ToolCallExtra | undefined): Promise<Record<string, unknown>> => {
+    const isReadOnly = operationContract(name).annotations.readOnlyHint === true
+    const run = async (args: unknown, extra: ToolCallExtra | undefined): Promise<ToolHandlerResult> => {
+      const onProgress = progressReporter(extra)
+      const execute = () => call(args, { onProgress, onDiagnostic: options.onDiagnostic })
+      const resumed = await elicitation.resume(name, isReadOnly, extra, execute, onProgress)
+      if (resumed !== undefined) return resumed
       try {
-        const value = await call(args, {
-          onProgress: progressReporter(extra),
-          onDiagnostic: options.onDiagnostic,
-        })
+        const value = await execute()
         return { ...success(value), structuredContent: value }
       } catch (error) {
-        return failure(error)
+        return await elicitation.onError(name, isReadOnly, error, extra, execute, onProgress)
       }
     }
     server.registerTool(

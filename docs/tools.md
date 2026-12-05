@@ -79,6 +79,20 @@ set, includes `sign-in`. It needs Google Chrome, Chromium, Brave, or Microsoft E
 `OVERLEAF_BROWSER_PATH` if none is found. Annotations: not read-only, not destructive (it saves a
 session only when the saved one does not work), idempotent, open-world.
 
+**Sign-in elicitation.** <!-- md:version 1.5.0 --> On MCP clients that declare form-mode
+elicitation (on both 2025-era and `2026-07-28` connections), when any operation tool fails with
+`AUTH_EXPIRED`, the server asks the user directly once per session with an explicit confirmation
+prompt whether to open the same sign-in window, with no tool call from the assistant. Confirming
+runs the same sign-in flow as `sign_in`: when sign-in completes, a read-only tool runs once more
+and returns its result; a tool that can change state is never run again automatically and returns
+`AUTH_EXPIRED` with `details.reason: "sign_in_completed"`; if the user is still signing in, it
+returns `AUTH_EXPIRED` with `details.reason: "sign_in_in_progress"` and `details.deadline`.
+Clients without form-mode elicitation (including URL-only clients), or that decline, cancel,
+reject the prompt, or leave confirmation unchecked, open nothing and receive the original
+`AUTH_EXPIRED`. Omitting `sign-in` from `OVERLEAF_ALLOWED_EFFECTS` disables elicitation too;
+hiding `sign_in` with `OVERLEAF_TOOLSETS` does not. Elicitation never runs when a sign-in is
+already open (`sign_in_in_progress`) or when `AUTH_EXPIRED` carries partial-mutation details.
+
 ### `list_projects` <small>read-only</small>
 
 <!-- md:version 0.1.0 -->
