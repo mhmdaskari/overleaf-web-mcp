@@ -334,13 +334,16 @@ function formatDetailValue(value: unknown): string {
   return safeJsonStringify(value)
 }
 
-/** Formats an error block for stderr in text mode. */
+/**
+ * Formats an error block for stderr in text mode. The message and `details` values pass through
+ * `singleLine`, as rendered results do, so no value can carry a terminal control sequence.
+ */
 export function formatErrorText(error: McpError, exitCode: number): string {
-  const lines = [`error: ${error.message} (${error.code}, exit ${exitCode})`]
+  const lines = [`error: ${singleLine(error.message)} (${error.code}, exit ${exitCode})`]
   if (error.details !== undefined) {
     for (const [key, value] of Object.entries(error.details)) {
       if (value === undefined) continue
-      lines.push(`  ${key}: ${formatDetailValue(value)}`)
+      lines.push(`  ${singleLine(key)}: ${singleLine(formatDetailValue(value))}`)
     }
   }
   lines.push(`hint: ${hintForError(error, exitCode)}`)
@@ -349,7 +352,7 @@ export function formatErrorText(error: McpError, exitCode: number): string {
 
 /** Formats a single `--progress` line for stderr in text mode. */
 export function formatProgressText(progress: number, total: number, message: string): string {
-  return `[${progress}/${total}] ${message}\n`
+  return `[${progress}/${total}] ${singleLine(message)}\n`
 }
 
 /** Formats `doctor` as one check per line, with ids, statuses, and error codes only. */

@@ -267,8 +267,8 @@ plain-text output with `--format text` on any operation command (`call`, `schema
     project first and never re-running blindly. Hints never suggest anything that supplies a confirm
     value.
 
-- **Control characters:** Control characters in rendered names, comments, and previews are shown
-  as U+FFFD, so remote text cannot send escape sequences to the terminal; `files read` and
+- **Control characters:** Control characters in rendered names, comments, previews, error
+  messages, `details` values, and progress lines are shown as U+FFFD, so remote text cannot send escape sequences to the terminal; `files read` and
   `compile log` print content unchanged, as `cat` would.
 - **Unchanged commands and rules:** `serve`, `help`, `login`, and `keepalive` stay unchanged and
   ignore `OVERLEAF_CLI_FORMAT`. Text mode keeps the same secrecy, no-prompt, and no-retry rules as
