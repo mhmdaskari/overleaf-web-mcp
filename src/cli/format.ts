@@ -362,7 +362,7 @@ export function formatDoctorText(report: DoctorReport): string {
 
 /** Formats `capabilities` as one check/entry per line without exposing any session path. */
 export function formatCapabilitiesText(report: CapabilitiesReport): string {
-  const blockedCount = report.operations.filter(operation => operation.blockedEffects.length > 0).length
+  const blocked = report.operations.filter(operation => operation.blockedEffects.length > 0)
   const lines = [
     `version: ${report.version}`,
     `backend: ${report.backend.kind}`,
@@ -373,7 +373,8 @@ export function formatCapabilitiesText(report: CapabilitiesReport): string {
     `backend.comments: ${report.backend.comments}`,
     `backend.compile: ${report.backend.compile}`,
     `backend.history: ${report.backend.history}`,
-    `operations: ${report.operations.length} (${blockedCount} blocked)`,
+    `operations: ${report.operations.length} (${blocked.length} blocked)`,
+    ...blocked.map(operation => `  blocked: ${operation.name} (${operation.blockedEffects.join(', ')})`),
     `toolsets: ${report.toolsets.length === 0 ? 'none' : report.toolsets.join(', ')}`,
     `policy.projectsRestricted: ${report.policy.projectsRestricted}`,
     `policy.effectsRestricted: ${report.policy.effectsRestricted}`,
@@ -392,8 +393,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/** C0 controls other than tab and newline, DEL, and C1 controls: what a terminal may act on. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu
+
+/**
+ * Replaces every control character a terminal could act on (escape sequences, carriage returns,
+ * bells) with U+FFFD, so a project name, comment, or preview written by a collaborator cannot
+ * rewrite the screen. Only `files read` and `compile log` print remote text unchanged.
+ */
+function sanitizeControls(text: string): string {
+  return text.replace(CONTROL_CHARACTERS, '\uFFFD')
+}
+
+/** One display line of remote text: line breaks and tabs folded to spaces, controls replaced. */
 function singleLine(text: string): string {
-  return text.replace(/[\r\n\t]+/gu, ' ').trim()
+  return sanitizeControls(text.replace(/[\r\n\t]+/gu, ' ').trim())
 }
 
 function nonEmptyLine(value: unknown): string | undefined {
@@ -402,20 +417,65 @@ function nonEmptyLine(value: unknown): string | undefined {
   return text === '' ? undefined : text
 }
 
+/** Aligns rows into columns two spaces apart; the last column is not padded. */
+function renderTable(rows: string[][]): string[] {
+  const widths = rows[0]!.map((_, column) => Math.max(...rows.map(row => row[column]!.length)))
+  return rows.map(row =>
+    row.map((cell, column) => (column === row.length - 1 ? cell : cell.padEnd(widths[column]!))).join('  ')
+  )
+}
+
+function projectStatus(archived: boolean, trashed: boolean): string {
+  if (archived && trashed) return 'archived, trashed'
+  if (archived) return 'archived'
+  if (trashed) return 'trashed'
+  return '-'
+}
+
 function formatProjectsList(result: unknown): string | undefined {
   if (!isRecord(result) || !Array.isArray(result.projects)) return undefined
-  const rows: Array<[string, string, string]> = []
+  if (result.totalMatched !== undefined && typeof result.totalMatched !== 'number') return undefined
+  const rows: Array<{ cells: string[]; tags: string }> = []
+  let anyTags = false
   for (const item of result.projects) {
-    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return undefined
+    if (
+      !isRecord(item) ||
+      typeof item.id !== 'string' ||
+      typeof item.name !== 'string' ||
+      typeof item.archived !== 'boolean' ||
+      typeof item.trashed !== 'boolean'
+    ) {
+      return undefined
+    }
     if (item.lastUpdated !== undefined && typeof item.lastUpdated !== 'string') return undefined
-    rows.push([singleLine(item.name), item.id, item.lastUpdated ?? '-'])
+    const tagNames: string[] = []
+    if (item.tags !== undefined) {
+      if (!Array.isArray(item.tags)) return undefined
+      for (const tag of item.tags) {
+        if (!isRecord(tag) || typeof tag.name !== 'string') return undefined
+        tagNames.push(singleLine(tag.name))
+      }
+    }
+    if (tagNames.length > 0) anyTags = true
+    rows.push({
+      cells: [
+        singleLine(item.name),
+        singleLine(item.id),
+        projectStatus(item.archived, item.trashed),
+        item.lastUpdated === undefined ? '-' : singleLine(item.lastUpdated),
+      ],
+      tags: tagNames.length === 0 ? '-' : tagNames.join(', '),
+    })
   }
   if (rows.length === 0) return 'No projects.\n'
-  const header: [string, string, string] = ['NAME', 'ID', 'LAST UPDATED']
-  const all = [header, ...rows]
-  const nameWidth = Math.max(...all.map(row => row[0].length))
-  const idWidth = Math.max(...all.map(row => row[1].length))
-  const lines = all.map(row => `${row[0].padEnd(nameWidth)}  ${row[1].padEnd(idWidth)}  ${row[2]}`)
+  const header = ['NAME', 'ID', 'STATUS', 'LAST UPDATED']
+  const table = anyTags
+    ? [[...header, 'TAGS'], ...rows.map(row => [...row.cells, row.tags])]
+    : [header, ...rows.map(row => row.cells)]
+  const lines = renderTable(table)
+  if (typeof result.totalMatched === 'number' && result.totalMatched > rows.length) {
+    lines.push(`showing ${rows.length} of ${result.totalMatched}; pass --limit`)
+  }
   return `${lines.join('\n')}\n`
 }
 
@@ -506,16 +566,19 @@ function formatSearchProject(result: unknown): string | undefined {
     ) {
       return undefined
     }
-    lines.push(`${singleLine(item.filePath)}:${item.line}: ${item.preview.replace(/\r\n|\r|\n/gu, ' ')}`)
+    lines.push(`${singleLine(item.filePath)}:${item.line}: ${singleLine(item.preview)}`)
   }
   if (lines.length === 0) {
     return result.truncated === true ? 'No matches (search truncated; not all files were searched).\n' : 'No matches.\n'
   }
   if (result.truncated === true) {
-    if (typeof result.totalMatches === 'number') {
+    if (typeof result.totalMatches !== 'number') {
+      lines.push('... truncated')
+    } else if (result.totalMatches > lines.length) {
       lines.push(`... truncated (showing ${lines.length} of ${result.totalMatches} matches)`)
     } else {
-      lines.push('... truncated')
+      // Every match found is shown; the cut came from documents that were never read.
+      lines.push('... truncated (not all files were searched)')
     }
   }
   return `${lines.join('\n')}\n`
@@ -544,7 +607,7 @@ function formatCommentsList(result: unknown): string | undefined {
 
     const first: unknown = thread.messages[0]
     if (first === undefined) {
-      lines.push(`[${thread.status}]${location} ${thread.id} (no messages)`)
+      lines.push(`[${thread.status}]${location} ${singleLine(thread.id)} (no messages)`)
       continue
     }
     if (!isRecord(first) || typeof first.content !== 'string') return undefined
@@ -554,28 +617,32 @@ function formatCommentsList(result: unknown): string | undefined {
         : 'unknown'
     const replyCount = thread.messages.length - 1
     const replies = replyCount > 0 ? ` (+${replyCount} ${replyCount === 1 ? 'reply' : 'replies'})` : ''
-    lines.push(`[${thread.status}]${location} ${thread.id} (${author}): ${singleLine(first.content)}${replies}`)
+    lines.push(
+      `[${thread.status}]${location} ${singleLine(thread.id)} (${author}): ${singleLine(first.content)}${replies}`
+    )
   }
   if (lines.length === 0) return 'No comments.\n'
   return `${lines.join('\n')}\n`
 }
 
-function formatCompileLog(result: unknown): string | undefined {
+function formatCompileLog(result: unknown, input?: Record<string, unknown>): string | undefined {
   if (!isRecord(result) || typeof result.log !== 'string' || !Array.isArray(result.errorLines)) return undefined
+  const truncated = result.truncated === true ? '... truncated\n' : ''
+  // The log itself is printed unchanged, as `files read` prints a document.
   const rawLines = result.log.split(/\r\n|\r|\n/u)
   if (rawLines.length > 0 && rawLines[rawLines.length - 1] === '') rawLines.pop()
   if (rawLines.some(line => line.trim().length > 0)) {
-    return `${rawLines.join('\n')}\n`
+    return `${rawLines.join('\n')}\n${truncated}`
   }
   if (result.errorLines.length > 0) {
     const lines: string[] = []
     for (const entry of result.errorLines) {
       if (!isRecord(entry) || typeof entry.line !== 'number' || typeof entry.text !== 'string') return undefined
-      lines.push(`${entry.line}: ${entry.text.replace(/\r\n|\r|\n/gu, ' ')}`)
+      lines.push(`${entry.line}: ${singleLine(entry.text)}`)
     }
-    return `${lines.join('\n')}\n`
+    return `${lines.join('\n')}\n${truncated}`
   }
-  return 'No log output.\n'
+  return `${input?.format === 'errors-only' ? 'No errors.' : 'No log output.'}\n${truncated}`
 }
 
 function writeMeta(parts: Array<string | undefined>): string {
@@ -637,7 +704,7 @@ function formatAddComment(result: unknown, input?: Record<string, unknown>): str
     result.recoveredAfterTimeout === true ? 'recovered after timeout' : undefined,
     `revision ${result.revision}`,
   ])
-  return `Added comment thread ${result.threadId}${onFile} (${meta}).\n`
+  return `Added comment thread ${singleLine(result.threadId)}${onFile} (${meta}).\n`
 }
 
 function formatSetCommentStatus(result: unknown): string | undefined {
@@ -654,7 +721,7 @@ function formatSetCommentStatus(result: unknown): string | undefined {
     result.recoveredAfterTimeout === true ? 'recovered after timeout' : undefined,
     `revision ${result.revision}`,
   ])
-  return `${verb} comment thread ${result.threadId} (${meta}).\n`
+  return `${verb} comment thread ${singleLine(result.threadId)} (${meta}).\n`
 }
 
 function formatManageTrackedChanges(result: unknown): string | undefined {
@@ -695,6 +762,9 @@ function formatManageHistory(result: unknown): string | undefined {
   const meta = writeMeta([
     result.recoveredAfterTimeout === true ? 'recovered after timeout' : undefined,
     `revision ${result.revision}`,
+    result.contentMatches === false
+      ? `text differs from version ${result.version}; read the file before editing`
+      : undefined,
   ])
   return `Restored ${filePath} to version ${result.version} (${meta}).\n`
 }
@@ -721,7 +791,7 @@ export function formatOperationResultText(
     case 'list_comments':
       return formatCommentsList(result)
     case 'get_compile_log':
-      return formatCompileLog(result)
+      return formatCompileLog(result, input)
     case 'write_file':
       return formatDocumentWrite('Wrote', result, input)
     case 'create_file':

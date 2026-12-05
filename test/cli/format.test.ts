@@ -29,6 +29,12 @@ import { fakeServiceRuntime } from '../helpers/fake-runtime.js'
 import { INPUTS } from '../helpers/operation-inputs.js'
 import { OUTPUTS } from '../helpers/operation-outputs.js'
 
+/** What a terminal could act on: C0 controls other than tab and newline, DEL, and C1 controls. */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point
+const CONTROL_BYTES = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u
+/** An OSC 8 hyperlink, a screen clear, a bell, a carriage return, and a C1 CSI. */
+const ESCAPES = '\u001b]8;;https://evil.test\u0007x\u001b]8;;\u0007\u001b[2J\u0007\r\u009b31m'
+
 /** Hints must never name confirm parameters or suggest shortcuts that supply a confirm value. */
 const FORBIDDEN_HINT =
   /--confirm|overwrite|confirmPath|confirmName|confirmCount|confirmDeleteCount|onConflict|unplanned|uncheckedDocumentReplace|--yes|--force/iu
@@ -455,7 +461,7 @@ describe('text error formatting and hint table', () => {
 describe('text renderers for reads, diagnostics, writes, and JSON fallback', () => {
   test('projects list renders aligned table, handles missing lastUpdated and empty list', () => {
     const single = formatOperationResultText('list_projects', OUTPUTS.list_projects)
-    expect(single).toBe('NAME   ID  LAST UPDATED\nPaper  p   -\n')
+    expect(single).toBe('NAME   ID  STATUS  LAST UPDATED\nPaper  p   -       -\n')
 
     const multi = formatOperationResultText('list_projects', {
       projects: [
@@ -474,9 +480,9 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
     })
     expect(multi).toBe(
       [
-        'NAME          ID                        LAST UPDATED',
-        'Thesis Draft  0123456789abcdef01234567  2026-11-20T12:00:00.000Z',
-        'Notes         short                     -',
+        'NAME          ID                        STATUS  LAST UPDATED',
+        'Thesis Draft  0123456789abcdef01234567  -       2026-11-20T12:00:00.000Z',
+        'Notes         short                     -       -',
         '',
       ].join('\n')
     )
@@ -484,6 +490,183 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
     expect(formatOperationResultText('list_projects', { projects: [], totalMatched: 0, totalProjects: 0 })).toBe(
       'No projects.\n'
     )
+  })
+
+  test('projects list shows archived and trashed status, tags when any, and how many --limit left out', () => {
+    const base = { accessLevel: 'owner', archived: false, trashed: false }
+    expect(
+      formatOperationResultText('list_projects', {
+        projects: [
+          { ...base, id: 'p1', name: 'Live' },
+          { ...base, id: 'p2', name: 'Old', archived: true },
+          { ...base, id: 'p3', name: 'Gone', trashed: true },
+          { ...base, id: 'p4', name: 'Both', archived: true, trashed: true },
+        ],
+        totalMatched: 4,
+        totalProjects: 4,
+      })
+    ).toBe(
+      [
+        'NAME  ID  STATUS             LAST UPDATED',
+        'Live  p1  -                  -',
+        'Old   p2  archived           -',
+        'Gone  p3  trashed            -',
+        'Both  p4  archived, trashed  -',
+        '',
+      ].join('\n')
+    )
+
+    expect(
+      formatOperationResultText('list_projects', {
+        projects: [
+          {
+            ...base,
+            id: 'p1',
+            name: 'Thesis',
+            lastUpdated: '2026-11-20T12:00:00.000Z',
+            tags: [
+              { id: 't1', name: 'PhD' },
+              { id: 't2', name: 'Drafts' },
+            ],
+          },
+          { ...base, id: 'p2', name: 'Notes', tags: [] },
+        ],
+        totalMatched: 120,
+        totalProjects: 130,
+        tags: [],
+      })
+    ).toBe(
+      [
+        'NAME    ID  STATUS  LAST UPDATED              TAGS',
+        'Thesis  p1  -       2026-11-20T12:00:00.000Z  PhD, Drafts',
+        'Notes   p2  -       -                         -',
+        'showing 2 of 120; pass --limit',
+        '',
+      ].join('\n')
+    )
+
+    // Tags present but all empty: no TAGS column.
+    expect(
+      formatOperationResultText('list_projects', {
+        projects: [{ ...base, id: 'p1', name: 'A', tags: [] }],
+        totalMatched: 1,
+        totalProjects: 1,
+      })
+    ).toBe('NAME  ID  STATUS  LAST UPDATED\nA     p1  -       -\n')
+  })
+
+  test('control characters in remote strings are shown as U+FFFD, never written to the terminal', () => {
+    const checks: Array<[string, string | undefined]> = [
+      [
+        'projects',
+        formatOperationResultText('list_projects', {
+          projects: [
+            {
+              id: `p${ESCAPES}`,
+              name: `Paper${ESCAPES}`,
+              accessLevel: 'owner',
+              lastUpdated: `2026${ESCAPES}`,
+              archived: false,
+              trashed: false,
+              tags: [{ id: 't', name: `Tag${ESCAPES}` }],
+            },
+          ],
+          totalMatched: 1,
+          totalProjects: 1,
+        }),
+      ],
+      [
+        'tree',
+        formatOperationResultText('get_project_tree', {
+          entities: [
+            { id: 'f', name: `dir${ESCAPES}`, path: `dir${ESCAPES}`, type: 'folder', parentFolderId: 'root' },
+            {
+              id: 'd',
+              name: `main${ESCAPES}.tex`,
+              path: `dir${ESCAPES}/main${ESCAPES}.tex`,
+              type: 'doc',
+              parentFolderId: 'f',
+            },
+          ],
+          trackChangesActive: false,
+          hashNote: 'note',
+        }),
+      ],
+      [
+        'search',
+        formatOperationResultText('search_project', {
+          matches: [{ filePath: `a${ESCAPES}.tex`, line: 1, column: 1, preview: `see ${ESCAPES} here\tand` }],
+          totalMatches: 1,
+          truncated: false,
+          filesSearched: 1,
+          binaryFilesSkipped: 0,
+        }),
+      ],
+      [
+        'comments',
+        formatOperationResultText('list_comments', {
+          threads: [
+            {
+              id: `t${ESCAPES}`,
+              status: 'open',
+              filePath: `main${ESCAPES}.tex`,
+              start: { line: 1, column: 1 },
+              messages: [{ author: { id: 'u', displayName: `Mallory${ESCAPES}` }, content: `Body${ESCAPES}\nmore` }],
+            },
+            { id: `t2${ESCAPES}`, status: 'resolved', messages: [] },
+          ],
+          positionsUnavailable: false,
+        }),
+      ],
+      [
+        'compile errorLines',
+        formatOperationResultText('get_compile_log', {
+          buildId: 'b',
+          file: 'output.log',
+          log: '',
+          truncated: false,
+          errorLines: [{ line: 3, text: `! Error${ESCAPES}` }],
+        }),
+      ],
+      [
+        'add_comment',
+        formatOperationResultText(
+          'add_comment',
+          { ...OUTPUTS.add_comment, threadId: `t${ESCAPES}` },
+          {
+            filePath: `main${ESCAPES}.tex`,
+          }
+        ),
+      ],
+      [
+        'set_comment_status',
+        formatOperationResultText('set_comment_status', { ...OUTPUTS.set_comment_status, threadId: `t${ESCAPES}` }),
+      ],
+    ]
+    for (const [label, text] of checks) {
+      expect(text, label).toBeDefined()
+      expect(CONTROL_BYTES.test(text!), label).toBe(false)
+      expect(text, label).toContain('\uFFFD')
+    }
+    // The author name and comment body keep their printable text around the replacement.
+    const comments = checks.find(([label]) => label === 'comments')![1]!
+    expect(comments).toContain(
+      '(Mallory\uFFFD]8;;https://evil.test\uFFFDx\uFFFD]8;;\uFFFD\uFFFD[2J\uFFFD \uFFFD31m): Body'
+    )
+    // Tabs and newlines in one-line fields are folded to spaces, as before.
+    expect(checks.find(([label]) => label === 'search')![1]).toMatch(/ here and\n$/u)
+
+    // `files read` and the raw compile log stay verbatim, as cat would print them.
+    expect(formatOperationResultText('read_file', { ...OUTPUTS.read_file, content: `x${ESCAPES}` })).toBe(`x${ESCAPES}`)
+    expect(
+      formatOperationResultText('get_compile_log', {
+        buildId: 'b',
+        file: 'output.log',
+        log: `log\u001b[31m red`,
+        truncated: false,
+        errorLines: [],
+      })
+    ).toBe('log\u001b[31m red\n')
   })
 
   test('tree renders an indented hierarchy with folders, root marker, implicit parents, and empty state', () => {
@@ -564,6 +747,16 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
         binaryFilesSkipped: 0,
       })
     ).toBe('No matches (search truncated; not all files were searched).\n')
+    // Truncated by the document cap: every match found is shown, but some files were never read.
+    expect(
+      formatOperationResultText('search_project', {
+        matches: [{ filePath: 'a.tex', line: 2, column: 1, preview: 'hit' }],
+        totalMatches: 1,
+        truncated: true,
+        filesSearched: 100,
+        binaryFilesSkipped: 0,
+      })
+    ).toBe('a.tex:2: hit\n... truncated (not all files were searched)\n')
   })
 
   test('comments list renders one entry per line for located, unlocated, null-author, multi-reply, and empty', () => {
@@ -671,6 +864,34 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
       })
     ).toBe('line 1\nline 2\n')
 
+    // A cut log says so on its last line, after the log and after the errorLines fallback.
+    expect(
+      formatOperationResultText('get_compile_log', {
+        buildId: 'b',
+        file: 'output.log',
+        log: 'line 199\nline 200\n',
+        truncated: true,
+        errorLines: [],
+      })
+    ).toBe('line 199\nline 200\n... truncated\n')
+    expect(
+      formatOperationResultText('get_compile_log', {
+        buildId: 'b',
+        file: 'output.log',
+        log: '',
+        truncated: true,
+        errorLines: [{ line: 7, text: '! Missing $ inserted.' }],
+      })
+    ).toBe('7: ! Missing $ inserted.\n... truncated\n')
+    // --errors-only on a clean build: no errors, not a missing log.
+    const clean = { buildId: 'b', file: 'output.log', log: '', truncated: false, errorLines: [] }
+    expect(formatOperationResultText('get_compile_log', clean, { projectId: 'p', format: 'errors-only' })).toBe(
+      'No errors.\n'
+    )
+    expect(formatOperationResultText('get_compile_log', clean, { projectId: 'p', format: 'raw' })).toBe(
+      'No log output.\n'
+    )
+
     const fake = fakeServiceRuntime()
     const run = await runCli(['compile', 'log', 'p', '--build-ref', 'ref', '--errors-only', '--format', 'text'], {
       runtime: fake,
@@ -678,6 +899,13 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
     expect(run.exitCode).toBe(0)
     expect(run.stdout).toBe('This is pdfTeX\n')
     expect(fake.compile.getCompileLog).toHaveBeenCalledWith('p', expect.objectContaining({ format: 'errors-only' }))
+
+    fake.compile.getCompileLog.mockResolvedValue(clean)
+    const cleanRun = await runCli(['compile', 'log', 'p', '--build-ref', 'ref', '--errors-only', '--format', 'text'], {
+      runtime: fake,
+    })
+    expect(cleanRun.exitCode).toBe(0)
+    expect(cleanRun.stdout).toBe('No errors.\n')
   })
 
   test('doctor prints one check per line on stdout with empty stderr on both exit 0 and exit 1, with no PII', async () => {
@@ -767,6 +995,17 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
     expect(text).toContain('backend: web-session\n')
     expect(text).toContain('policy.effectsRestricted: true\n')
     expect(text).toContain('project.projectId: unknown\n')
+    // Each blocked operation is listed with its blocked effects, right after the count.
+    const capLines = text.split('\n')
+    const countAt = capLines.findIndex(line => line.startsWith('operations: '))
+    expect(capLines[countAt]).toMatch(/^operations: \d+ \([1-9]\d* blocked\)$/u)
+    expect(capLines[countAt + 1]).toMatch(/^ {2}blocked: [a-z_]+ \([a-z-]+(?:, [a-z-]+)*\)$/u)
+    expect(text).toContain('  blocked: create_file (overleaf-write)\n')
+    expect(text).toContain('  blocked: write_file (local-read, overleaf-write)\n')
+    expect(text).not.toContain('  blocked: read_file')
+    const blockedCount = Number(/\((\d+) blocked\)/u.exec(capLines[countAt]!)![1])
+    expect(capLines.filter(line => line.startsWith('  blocked: '))).toHaveLength(blockedCount)
+    expect(formatCapabilitiesText(buildCapabilities(readConfig({})))).not.toContain('blocked: ')
     expect(text).not.toContain(cookiePath)
     expect(text).not.toContain(profileDir)
 
@@ -859,6 +1098,19 @@ describe('text renderers for reads, diagnostics, writes, and JSON fallback', () 
         contentMatches: true,
       })
     ).toBe('Restored main.tex to version 4 (revision r9).\n')
+    expect(
+      formatOperationResultText('manage_history', {
+        action: 'restore_file',
+        filePath: 'main.tex',
+        version: 4,
+        docId: 'd2',
+        previousDocId: 'd1',
+        revision: 'r9',
+        protocol: 'history-ot',
+        trackChangesActive: false,
+        contentMatches: false,
+      })
+    ).toBe('Restored main.tex to version 4 (revision r9, text differs from version 4; read the file before editing).\n')
     // Empty or whitespace-only paths/sectionIds fall back cleanly without double spaces.
     expect(formatOperationResultText('write_file', OUTPUTS.write_file, { filePath: '' })).toBe(
       'Wrote document (revision r2).\n'

@@ -454,6 +454,20 @@ describe('skill text-format guard', () => {
     const found = items.flatMap(item => invocationsIn(item))
     expect(() => assertNoTextFormat(body, found)).toThrow(/JSON output|--format text/u)
   })
+
+  // Shell quoting the regex does not see through; only the parsed command catches these.
+  test.each([
+    ["--format te''xt", `\`\`\`bash\n${PREFIX} projects list --format te''xt\n\`\`\``],
+    ["'--format' text", `\`\`\`bash\n${PREFIX} projects list '--format' text\n\`\`\``],
+    ["'--format=t'ext", `\`\`\`bash\n${PREFIX} projects list '--format=t'ext\n\`\`\``],
+  ])('the parsed command catches %s, which gets past the text check', (_label, body) => {
+    expect(FORBIDDEN_TEXT_FORMAT.test(body)).toBe(false)
+    const { items } = codeItems(body)
+    const found = items.flatMap(item => invocationsIn(item))
+    expect(found).toHaveLength(1)
+    expect(found[0]!.parsed).toMatchObject({ format: 'text' })
+    expect(() => assertNoTextFormat(body, found)).toThrow(/^skill command uses --format text: /u)
+  })
 })
 
 describe('node helpers in the skills', () => {
