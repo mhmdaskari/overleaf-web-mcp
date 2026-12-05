@@ -228,6 +228,18 @@ describe('CLI format flag and OVERLEAF_CLI_FORMAT selection', () => {
 })
 
 describe('text error formatting and hint table', () => {
+  test('replaces control characters in the message, details, and progress lines', () => {
+    const error = new McpError('INVALID_ARGUMENT', 'bad\u001b[2J name', {
+      details: { overleafError: 'x\u001b]0;t\u0007y', filePath: 'a\u009bb.tex' },
+    })
+    const formatted = formatErrorText(error, 2)
+    // eslint-disable-next-line no-control-regex -- asserting control characters are gone
+    expect(formatted).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u)
+    expect(formatted).toContain('error: bad�[2J name (INVALID_ARGUMENT, exit 2)')
+    expect(formatted).toContain('  filePath: a�b.tex')
+    expect(formatProgressText(1, 2, 'step\u001b[31m')).toBe('[1/2] step�[31m\n')
+  })
+
   test('matches the documented error block layout with details and hint', () => {
     const error = new McpError('NOT_FOUND', 'Overleaf could not find this project.', {
       details: { reason: 'project_not_found' },

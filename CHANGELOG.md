@@ -28,7 +28,7 @@ such change is listed.
   `write_section`, `add_comment`, `set_comment_status`, `manage_tracked_changes`, and
   `manage_history` `restore_file`) print one summary line with the new revision; and every other
   operation falls back to the exact JSON bytes it prints in JSON mode. Control characters in
-  rendered names, comments, and previews are shown as U+FFFD; `files read` and `compile log` print
+  rendered names, comments, previews, error blocks, and progress lines are shown as U+FFFD; `files read` and `compile log` print
   content unchanged. Failed commands leave stdout
   empty, keep the same exit codes 0 to 7, and write a text block (`error: ...`, indented `details`,
   and a fixed `hint:` that never suggests a confirm value; exit 5 warns not to re-run and to check
