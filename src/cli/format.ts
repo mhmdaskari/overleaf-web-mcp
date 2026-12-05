@@ -115,7 +115,7 @@ function isPartlyApplied(details: Record<string, unknown> | undefined): boolean 
   return details?.created === true || (Array.isArray(applied) && applied.length > 0)
 }
 
-function specificHint(error: McpError): string | undefined {
+function specificHint(error: McpError, exitCode: number): string | undefined {
   const details = error.details
   const kind = typeof details?.kind === 'string' ? details.kind : undefined
   const reason = typeof details?.reason === 'string' ? details.reason : undefined
@@ -132,7 +132,7 @@ function specificHint(error: McpError): string | undefined {
         return 'check your access level on this project and check `overleaf-web-mcp call auth_status` in case your session expired.'
       }
       if (details?.accessLevel === 'review' && details?.required === 'edit') {
-        return 'check your project access level; a review-only collaborator can write text only with `--tracked`.'
+        return 'check your project access level; a review-only collaborator can write text only as tracked changes (`writeMode: "tracked"` in the request, or `--tracked` on `files write` and `sync apply`).'
       }
       if (details?.accessLevel === 'readOnly') {
         return 'a read-only collaborator cannot edit document text (even with tracked changes) and needs higher project access.'
@@ -242,7 +242,7 @@ function specificHint(error: McpError): string | undefined {
       return undefined
     case 'POLICY_DENIED':
       if (typeof details?.effect === 'string') {
-        return 'this effect is blocked by OVERLEAF_ALLOWED_EFFECTS; check `overleaf-web-mcp capabilities` or update the policy.'
+        return 'this effect is blocked by OVERLEAF_ALLOWED_EFFECTS; see `overleaf-web-mcp capabilities`, and ask whoever configured the policy rather than working around it.'
       }
       return undefined
     case 'REVIEW_UNSUPPORTED':
@@ -258,7 +258,8 @@ function specificHint(error: McpError): string | undefined {
         return 'nothing was applied; read the document again for a fresh revision before trying again.'
       }
       if (kind === 'network') {
-        return 'check network connectivity and proxy settings; retry if retryable, or inspect the project first if this was a write.'
+        if (exitCode === 7) return 'check network connectivity and proxy settings, then try again.'
+        return 'check network connectivity and proxy settings; the request may have reached Overleaf, so inspect the project before running it again.'
       }
       if (kind === 'cross_origin') return 'check OVERLEAF_BASE_URL; Overleaf redirected to another origin.'
       return undefined
@@ -284,7 +285,7 @@ export function hintForError(error: McpError, exitCode: number): string {
     }
     return 'some changes were already stored (see details.applied); inspect the project before applying only what remains.'
   }
-  return specificHint(error) ?? DEFAULT_ERROR_HINTS[error.code]
+  return specificHint(error, exitCode) ?? DEFAULT_ERROR_HINTS[error.code]
 }
 
 function isDetailPrimitive(value: unknown): value is string | number | boolean | bigint {

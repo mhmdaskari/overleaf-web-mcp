@@ -364,7 +364,7 @@ describe('text error formatting and hint table', () => {
       ['AUTH_EXPIRED', { reason: 'sign_in_in_progress' }, 3, /browser window/iu],
       ['PERMISSION_DENIED', { reason: 'not_authorized' }, 3, /auth_status/iu],
       ['PERMISSION_DENIED', { reason: 'unauthorized' }, 3, /auth_status/iu],
-      ['PERMISSION_DENIED', { accessLevel: 'review', required: 'edit' }, 3, /--tracked/iu],
+      ['PERMISSION_DENIED', { accessLevel: 'review', required: 'edit' }, 3, /writeMode: "tracked".*sync apply/u],
       ['PERMISSION_DENIED', { accessLevel: 'readOnly', required: 'review' }, 3, /read-only/iu],
       ['PERMISSION_DENIED', { accessLevel: 'readOnly', required: 'edit' }, 3, /read-only/iu],
       ['NOT_FOUND', { reason: 'project_not_found' }, 1, /projects list/iu],
@@ -408,13 +408,51 @@ describe('text error formatting and hint table', () => {
       ['REVIEW_UNSUPPORTED', { kind: 'route_unavailable' }, 3, /web editor/iu],
       ['REVIEW_UNSUPPORTED', { kind: 'document_protocol' }, 3, /web editor/iu],
       ['REMOTE_ERROR', { outcome: 'not_applied' }, 4, /nothing was applied/iu],
-      ['REMOTE_ERROR', { kind: 'network' }, 1, /network/iu],
+      ['REMOTE_ERROR', { kind: 'network' }, 1, /may have reached Overleaf, so inspect the project/u],
+      ['REMOTE_ERROR', { kind: 'network' }, 5, /do not re-run/iu],
+      ['REMOTE_ERROR', { kind: 'network' }, 7, /proxy settings, then try again\.$/u],
       ['REMOTE_ERROR', { kind: 'cross_origin' }, 1, /OVERLEAF_BASE_URL/u],
     ]
     for (const [code, details, exitCode, expected] of variants) {
       const hint = hintForError(new McpError(code, 'x', { details }), exitCode)
       expect(hint, `${code} ${JSON.stringify(details)}`).toMatch(expected)
       expect(hint, `${code} ${JSON.stringify(details)}`).not.toMatch(FORBIDDEN_HINT)
+    }
+  })
+
+  test('policy, network, and review-only hints follow the error table', () => {
+    expect(hintForError(new McpError('POLICY_DENIED', 'x', { details: { effect: 'overleaf-write' } }), 3)).toBe(
+      'this effect is blocked by OVERLEAF_ALLOWED_EFFECTS; see `overleaf-web-mcp capabilities`, and ask whoever configured the policy rather than working around it.'
+    )
+    expect(hintForError(new McpError('REMOTE_ERROR', 'x', { details: { kind: 'network' } }), 7)).toBe(
+      'check network connectivity and proxy settings, then try again.'
+    )
+    expect(hintForError(new McpError('REMOTE_ERROR', 'x', { details: { kind: 'network' } }), 1)).toBe(
+      'check network connectivity and proxy settings; the request may have reached Overleaf, so inspect the project before running it again.'
+    )
+    expect(
+      hintForError(new McpError('PERMISSION_DENIED', 'x', { details: { accessLevel: 'review', required: 'edit' } }), 3)
+    ).toBe(
+      'check your project access level; a review-only collaborator can write text only as tracked changes (`writeMode: "tracked"` in the request, or `--tracked` on `files write` and `sync apply`).'
+    )
+
+    // No policy or local-root hint tells the caller to change the policy.
+    const policyCases: Array<[ErrorCode, Record<string, unknown> | undefined]> = [
+      ['POLICY_DENIED', undefined],
+      ['POLICY_DENIED', { effect: 'overleaf-write' }],
+      ['POLICY_DENIED', { parameter: 'projectId' }],
+      ['PATH_OUTSIDE_ROOT', undefined],
+      ['PATH_OUTSIDE_ROOT', { kind: 'session_files' }],
+      ['PATH_OUTSIDE_ROOT', { kind: 'outside_folder' }],
+      ['PATH_OUTSIDE_ROOT', { kind: 'outside_read_roots' }],
+      ['PATH_OUTSIDE_ROOT', { kind: 'outside_write_roots' }],
+    ]
+    for (const [code, details] of policyCases) {
+      for (const exitCode of [2, 3]) {
+        const hint = hintForError(new McpError(code, 'x', details === undefined ? {} : { details }), exitCode)
+        expect(hint, `${code} ${JSON.stringify(details)}`).not.toMatch(/update the policy/iu)
+        expect(hint, `${code} ${JSON.stringify(details)}`).not.toMatch(FORBIDDEN_HINT)
+      }
     }
   })
 
