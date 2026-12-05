@@ -88,10 +88,12 @@ and returns its result; a tool that can change state is never run again automati
 `AUTH_EXPIRED` with `details.reason: "sign_in_completed"`; if the user is still signing in, it
 returns `AUTH_EXPIRED` with `details.reason: "sign_in_in_progress"` and `details.deadline`.
 Clients without form-mode elicitation (including URL-only clients), or that decline, cancel,
-reject the prompt, or leave confirmation unchecked, open nothing and receive the original
-`AUTH_EXPIRED`. Omitting `sign-in` from `OVERLEAF_ALLOWED_EFFECTS` disables elicitation too;
-hiding `sign_in` with `OVERLEAF_TOOLSETS` does not. Elicitation never runs when a sign-in is
-already open (`sign_in_in_progress`) or when `AUTH_EXPIRED` carries partial-mutation details.
+leave confirmation unchecked, or on 2025-era connections reject the prompt, open nothing and
+receive the original `AUTH_EXPIRED`. On `2026-07-28`, a client that cannot answer the prompt
+surfaces its own error instead. Omitting `sign-in` from `OVERLEAF_ALLOWED_EFFECTS` disables
+elicitation too; hiding `sign_in` with `OVERLEAF_TOOLSETS` does not. Elicitation never runs when
+a sign-in is already open (`sign_in_in_progress`) or when `AUTH_EXPIRED` carries partial-mutation
+details.
 
 ### `list_projects` <small>read-only</small>
 

@@ -174,7 +174,9 @@ These held through every release so far; keep them.
   tool per verb. A check that needs no agent, such as `doctor` or `capabilities`, is a command line
   command, not a tool.
 - An adapter parses, renders, and maps errors. It never shapes arguments, applies policy, or
-  retries; that belongs in `src/service/` and below.
+  retries; that belongs in `src/service/` and below. The one exception is MCP sign-in elicitation
+  (`src/mcp/elicitation.ts`): after the user confirms and sign-in succeeds, a read-only operation
+  runs once more through the service; an operation that can change state never does.
 - A new interface (an HTTP service, WebMCP, another tool protocol, agent-to-agent) is a thin
   adapter over `src/service/`, built only for a named consumer recorded in an issue. A new backend
   (an official Overleaf API, Git) reports what it can do in the `backend` key of `capabilities`,
