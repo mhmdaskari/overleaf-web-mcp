@@ -1,8 +1,8 @@
 # Command line
 
 Every tool but one is also a command. `overleaf-web-mcp` reaches the same 40 operations as the
-MCP server, through the same service, checks, and safety defaults, and prints one JSON result whose
-exit code says what is safe to do next. Use it from a shell, a script, a CI job, or a coding
+MCP server, through the same service, checks, and safety defaults, and by default prints one JSON
+result ([text output](#text-output) is opt-in) whose exit code says what is safe to do next. Use it from a shell, a script, a CI job, or a coding
 agent that works in a terminal; no MCP client is involved. Three [Agent Skills](#agent-skills)
 build on it.
 
@@ -194,7 +194,7 @@ By default, on success an operation command prints exactly one JSON value on std
 a trailing newline: the tool's result, the same object the MCP server returns as
 `structuredContent` and the [SDK](sdk.md) method resolves with. stderr stays empty unless
 `--progress` was given. Pass `--format text` (or set `OVERLEAF_CLI_FORMAT=text`) for opt-in
-[text output](#text-output).
+[text output](#text-output). <!-- md:version 1.5.0 -->
 
 `doctor` is the exception: it prints its report on stdout whether it exits 0 or 1
 ([checking an install](#checking-an-install)).
@@ -216,7 +216,7 @@ one JSON line to stderr per step:
 ```
 
 In text mode (`--format text` or `OVERLEAF_CLI_FORMAT=text`), each step is written to stderr as one
-plain line instead (`[3/12] Handled 3 of 12 files`).
+plain line instead (`[3/12] Handled 3 of 12 files`). <!-- md:version 1.5.0 -->
 
 `plan_sync`, `sync_directory`, `batch_upload`, and `delete_entities` report progress; other
 operations write none. Messages hold counts only, never file names. The result still goes to
@@ -232,13 +232,14 @@ does not opt in always gets JSON. People using the command line interactively ca
 plain-text output with `--format text` on any operation command (`call`, `schema`, `capabilities`,
 `doctor`, and every shorthand), or by exporting `OVERLEAF_CLI_FORMAT=text` in the shell.
 
-- **Precedence and validation:** `--format json` and `--format text` win over
-  `OVERLEAF_CLI_FORMAT`. An empty or whitespace-only `OVERLEAF_CLI_FORMAT` counts as unset
-  (`json`). Any value other than `json` or `text` fails with `INVALID_ARGUMENT` (exit 2) before
-  any session is opened, without echoing the value.
+- **Precedence and validation:** An explicit `--format json` or `--format text` is used without
+  reading `OVERLEAF_CLI_FORMAT`. Only without `--format` is the variable read: empty or
+  whitespace-only counts as unset (`json`), and any value other than `json` or `text` fails with
+  `INVALID_ARGUMENT` (exit 2) before any session is opened, without echoing the value.
 - **Rendered results:**
-    - `projects list` (`list_projects`): an aligned table of name, id, and last updated (`-` when
-      absent).
+    - `projects list` (`list_projects`): an aligned table of name, id, status (`archived`,
+      `trashed`, both, or `-`), and last updated (`-` when absent), with a tags column when any
+      project has tags and a `showing N of M; pass --limit` line when the limit left projects out.
     - `tree` (`get_project_tree`): an indented tree, with trailing `/` on folders and `(root)` on the
       root document.
     - `files read` (`read_file`): the document's text as is, with no quotes or added newline.
@@ -266,6 +267,9 @@ plain-text output with `--format text` on any operation command (`call`, `schema
     project first and never re-running blindly. Hints never suggest anything that supplies a confirm
     value.
 
+- **Control characters:** Control characters in rendered names, comments, and previews are shown
+  as U+FFFD, so remote text cannot send escape sequences to the terminal; `files read` and
+  `compile log` print content unchanged, as `cat` would.
 - **Unchanged commands and rules:** `serve`, `help`, `login`, and `keepalive` stay unchanged and
   ignore `OVERLEAF_CLI_FORMAT`. Text mode keeps the same secrecy, no-prompt, and no-retry rules as
   JSON mode: it never prints cookies or the session path, never prompts, and never retries writes.
@@ -428,8 +432,8 @@ a `projectId` every check from `policy.project` on is skipped and no project soc
 `doctor` exits 0 when no check failed or was unsupported, and 1 otherwise. It is the one command
 whose report is printed even when it exits 1: the report is its result, so stdout holds it and
 stderr stays empty. An environment variable that cannot be read, or a `projectId` with a
-character no project id has, fails before any check, as a usage error: no report, the usual one
-JSON error line on stderr, and exit 2. A well-formed id of no project fails at `joinProject`.
+character no project id has, fails before any check, as a usage error: no report, the usual error
+on stderr (one JSON line, or a text block with `--format text`), and exit 2. A well-formed id of no project fails at `joinProject`.
 `doctor` never writes anything: no OT update, upload, or other change is sent. Each request is
 tried once, so a passing failure shows as it is, and requests are paced by
 `OVERLEAF_MIN_REQUEST_INTERVAL_MS`. Checking a project joins its socket, which shows the account
