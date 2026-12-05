@@ -20,7 +20,11 @@ uses them. The window closes by itself once the session is detected.
 **No terminal?** <!-- md:version 1.3.0 --> Skip this step. Once the server is connected, ask the
 assistant to sign you in to Overleaf: with your agreement it calls [`sign_in`](tools.md#sign_in),
 which opens the same window from the server. When you have finished, tell the assistant, and it
-checks that the session works.
+checks that the session works. On MCP clients that declare form-mode elicitation
+<!-- md:version 1.5.0 -->, the first signed-out tool call instead prompts you directly once per
+session to confirm opening the window; if your client does not support form-mode elicitation, or
+if you decline or cancel, it falls back to `AUTH_EXPIRED`, `sign_in`, or
+`npx overleaf-web-mcp login`.
 
 Only cookies for the Overleaf origin are saved. On macOS and Linux the file is readable by your
 user alone. The command prints a short JSON summary ending in `"authenticated": true` when it

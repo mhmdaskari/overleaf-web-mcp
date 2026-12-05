@@ -28,13 +28,42 @@ such change is listed.
   `write_section`, `add_comment`, `set_comment_status`, `manage_tracked_changes`, and
   `manage_history` `restore_file`) print one summary line with the new revision; and every other
   operation falls back to the exact JSON bytes it prints in JSON mode. Control characters in
-  rendered names, comments, previews, error blocks, and progress lines are shown as U+FFFD; `files read` and `compile log` print
-  content unchanged. Failed commands leave stdout
-  empty, keep the same exit codes 0 to 7, and write a text block (`error: ...`, indented `details`,
+  rendered names, comments, previews, error blocks, and progress lines are shown as U+FFFD;
+  `files read` and `compile log` print content unchanged. Failed commands leave stdout empty,
+  keep the same exit codes 0 to 7, and write a text block (`error: ...`, indented `details`,
   and a fixed `hint:` that never suggests a confirm value; exit 5 warns not to re-run and to check
   the project first) to stderr; `--progress` writes `[progress/total] message` lines to stderr.
   `serve`, `help`, `login`, and `keepalive` are unchanged and ignore `OVERLEAF_CLI_FORMAT`. Text
   output can change between minor versions; scripts and Agent Skills continue to use JSON.
+- MCP form-mode sign-in elicitation (#66). When an operation tool fails with `AUTH_EXPIRED` on a
+  client that declares form-mode elicitation (`elicitation.form`, or legacy bare `elicitation: {}`;
+  not URL-only `elicitation.url`), the server asks the user directly once per session with an
+  explicit boolean confirmation, which starts unchecked (`default: false`), whether to open the
+  Overleaf sign-in browser window on this computer, requesting no passwords, tokens, or cookies.
+  It works on both 2025-era connections (via `elicitation/create`) and `2026-07-28` connections
+  (via multi-round-trip `input_required` with a single-use `requestState` nonce bound to the tool
+  it was issued for).
+
+    - Accepting with confirmation runs the same sign-in flow as `sign_in` (forwarding progress
+      notifications where supported). If sign-in finishes, a read-only tool runs once more and
+      returns its schema-valid result; a tool that can change state is never retried automatically
+      and returns `AUTH_EXPIRED` with `details.reason: "sign_in_completed"` and `retryable: true`,
+      since nothing was sent; call it again. If the browser sign-in is still waiting, the call
+      returns `AUTH_EXPIRED` with `details: { reason: "sign_in_in_progress", deadline }`. If
+      sign-in fails, its normalized error is returned.
+    - Clients without form-mode elicitation, or that decline, cancel, leave confirmation
+      unchecked, or on 2025-era connections reject the request, open nothing and receive the
+      original `AUTH_EXPIRED` JSON unchanged. A `2026-07-28` client that cannot answer the prompt
+      surfaces its own error, and later calls in the session return the plain `AUTH_EXPIRED`.
+    - On `2026-07-28` connections, a continuation whose `requestState` is unknown, already used,
+      expired (for example after a server restart), or issued for another tool, or one that sends
+      `inputResponses` with nothing pending, returns `INVALID_ARGUMENT` with
+      `details.reason: "invalid_request_state"`. Nothing is run and no window opens; call the tool
+      again as a new call.
+    - Elicitation never runs from `sign_in` itself, when `AUTH_EXPIRED` already reports
+      `details.reason: "sign_in_in_progress"`, when `details` carries partial-mutation fields
+      (`projectId`, `applied`, `created`, or `outcome`), on non-`SignInCapable` runtimes, or when
+      `OVERLEAF_ALLOWED_EFFECTS` omits `sign-in`.
 
 ### Documentation
 
