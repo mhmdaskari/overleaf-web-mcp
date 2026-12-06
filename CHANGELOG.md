@@ -74,6 +74,10 @@ was added or changed.
 
 ### Documentation
 
+- The comparison with other Overleaf MCP servers, in the README and on the site, is re-checked
+  against each project's source on 2026-12-06: olcli, overleaf-mcp-rt, and netique/overleaf-mcp
+  gained tools for tracked changes, projects, files, comments, or history, and their cells and
+  tool counts are updated.
 - The README and the site's overview page show a 75-second demo of the server, the command line,
   and the TypeScript library, made on a disposable project with fictional text. The recording is
   linked by URL and is not in the published package.
