@@ -10,7 +10,14 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [1.5.0] - Unreleased
+## [1.5.0] - 2026-12-06
+
+For people at a terminal and for clients that can ask the user directly. Operation commands can
+print plain text instead of JSON with `--format text` or `OVERLEAF_CLI_FORMAT=text`, with error
+hints and control characters made safe; JSON stays the default and the exit codes are unchanged.
+On MCP clients that declare form-mode elicitation, a call that finds no working session asks the
+user once per session whether to open the sign-in window. No tool, error code, or stable export
+was added or changed.
 
 ### Added
 
@@ -67,6 +74,10 @@ such change is listed.
 
 ### Documentation
 
+- The comparison with other Overleaf MCP servers, in the README and on the site, is re-checked
+  against each project's source on 2026-12-06: olcli, overleaf-mcp-rt, and netique/overleaf-mcp
+  gained tools for tracked changes, projects, files, comments, or history, and their cells and
+  tool counts are updated.
 - The README and the site's overview page show a 75-second demo of the server, the command line,
   and the TypeScript library, made on a disposable project with fictional text. The recording is
   linked by URL and is not in the published package.
