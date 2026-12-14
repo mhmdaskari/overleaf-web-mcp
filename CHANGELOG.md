@@ -14,6 +14,12 @@ such change is listed.
 
 ### Fixed
 
+- A mirror `sync_directory` no longer deletes a remote-only document that a collaborator edited
+  while the sync ran (#86). Just before a delete it checked only the entity's id and type, and a
+  document keeps its id when edited and has no hash in the tree, so the edit was deleted. Each
+  document to be deleted, alone or inside a folder, is now compared by revision with the plan, and
+  one that changed is left in place and reported as `REMOTE_DRIFT`.
+
 - A process whose session expired no longer overwrites a newer session that `login` or `sign_in`
   saved meanwhile (#83). The 1.3.0 fix (#64) compared the jar before and after the response, but
   the HTTP client had already applied the cookies to that jar, so the comparison never saw a change
