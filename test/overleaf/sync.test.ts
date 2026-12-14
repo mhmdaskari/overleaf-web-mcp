@@ -1126,6 +1126,51 @@ describe('delete_entities', () => {
     expect(project.mutations).toEqual([])
   })
 
+  test('keeps one project socket across every step and reads the tree afresh only twice', async () => {
+    const project = new FakeProject({ 'a.png': png(1), 'b.png': png(2), 'c.png': png(3), 'd.png': png(4) })
+    const base = project.deps()
+    let treeReads = 0
+    const kept: Array<boolean | undefined> = []
+    const api = new SyncApi({
+      ...base,
+      getProjectTree: async projectId => {
+        treeReads += 1
+        return await base.getProjectTree(projectId)
+      },
+      manageEntity: async (projectId, action, options) => {
+        kept.push(options?.keepConnection)
+        return await base.manageEntity(projectId, action, options)
+      },
+    })
+
+    await api.deleteEntities(PROJECT, ['a.png', 'b.png', 'c.png', 'd.png'], 4)
+
+    expect(kept).toEqual([true, true, true, true])
+    expect(treeReads).toBe(2)
+  })
+
+  test('keeps the project socket for every upload in a batch, reading the tree afresh afterwards', async () => {
+    const project = new FakeProject({ 'main.tex': 'x' })
+    const base = project.deps()
+    const kept: Array<boolean | undefined> = []
+    const api = new SyncApi({
+      ...base,
+      uploadFile: async (...args: Parameters<typeof base.uploadFile>) => {
+        kept.push(args[4]?.keepConnection)
+        return await base.uploadFile(...args)
+      },
+    })
+    const root = await localFolder({ 'a.png': png(1), 'b.png': png(2), 'c.png': png(3) })
+
+    const result = await api.batchUpload(
+      PROJECT,
+      ['a.png', 'b.png', 'c.png'].map(name => ({ localPath: join(root, name), destinationPath: name }))
+    )
+
+    expect(kept).toEqual([true, true, true])
+    expect(result.verified).toBe(true)
+  })
+
   test('stops deleting at RATE_LIMITED even without stopOnError', async () => {
     const project = new FakeProject({ 'a.png': png(1), 'b.png': png(2), 'c.png': png(3) })
     const base = project.deps()
@@ -1313,9 +1358,12 @@ describe('batch_upload', () => {
     // A missing local file names the caller's path and its errno, never the resolved one.
     const missing = await api
       .batchUpload(PROJECT, [{ localPath: join(root, 'missing.png'), destinationPath: 'b.png' }])
-      .catch((error: unknown) => error as McpError)
+      .then(
+        () => undefined,
+        (error: unknown) => error as McpError
+      )
     expect(missing).toMatchObject({ code: 'NOT_FOUND', details: { errno: 'ENOENT' } })
-    expect(missing.message).not.toContain('ENOENT:')
+    expect(missing?.message).not.toContain('ENOENT:')
     expect(project.mutations).toEqual([])
     expect(project.treeReads).toBe(0)
   })

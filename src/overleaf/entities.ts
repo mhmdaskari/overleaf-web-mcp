@@ -115,6 +115,16 @@ export interface UploadFileOptions {
   expectedHash?: string | undefined
   /** Confirms replacing a text document, a blind write with no revision check. */
   uncheckedDocumentReplace?: boolean | undefined
+  /**
+   * Keeps the project socket afterwards instead of rejoining for the next call. Only for a bulk
+   * caller that resolved every path from one fresh tree and reads a fresh one when it is done.
+   */
+  keepConnection?: boolean | undefined
+}
+
+/** Options for one step of a bulk operation; see `UploadFileOptions.keepConnection`. */
+export interface EntityStepOptions {
+  keepConnection?: boolean | undefined
 }
 
 /** What an upload replaced, and how Overleaf records it. */
@@ -279,7 +289,7 @@ export class EntitiesApi {
     return created
   }
 
-  async manageEntity(projectId: string, input: EntityAction): Promise<ManagedEntity> {
+  async manageEntity(projectId: string, input: EntityAction, options: EntityStepOptions = {}): Promise<ManagedEntity> {
     this.#policy.assertProject(projectId)
     this.#policy.assertEffect(input.action === 'delete' ? 'overleaf-delete' : 'overleaf-write')
     const normalized = normalizeProjectPath(input.path)
@@ -359,7 +369,7 @@ export class EntitiesApi {
           }
         })
     )
-    await this.#connections.invalidate(projectId)
+    if (options.keepConnection !== true) await this.#connections.invalidate(projectId)
     return result
   }
 
@@ -460,7 +470,7 @@ export class EntitiesApi {
           return uploaded
         })
     )
-    await this.#connections.invalidate(projectId)
+    if (options.keepConnection !== true) await this.#connections.invalidate(projectId)
     return result
   }
 

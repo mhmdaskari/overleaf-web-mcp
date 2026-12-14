@@ -394,6 +394,7 @@ added to the variable.
 | Uploads per project | about 500 in 15 minutes | Overleaf's own rate limit, for this account |
 | Folder creations per project | about 60 a minute | Overleaf's own rate limit, for this account |
 | Project downloads per project | about 10 a minute | Overleaf's own rate limit, for this account |
+| Project socket joins | about 45 a minute | Overleaf's own rate limit, for this account on one project; `batch_upload` and `delete_entities` join about twice per call, plus once per folder created |
 | Project sockets cached | 2, idle for 90 seconds | `OVERLEAF_SOCKET_CACHE_SIZE`, `OVERLEAF_SOCKET_IDLE_TTL_MS` |
 
 The practical ceiling on `write_file` with inline `content` is not any of these but the MCP
