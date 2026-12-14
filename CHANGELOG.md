@@ -44,6 +44,11 @@ such change is listed.
   `stopOnError` (#88), as `docs/safety.md` said `sync_directory` did and as `batch_upload` already
   did. They used to keep sending; every later step was refused too and listed in `failed`. What was
   not attempted is now in `remaining`. Both tool descriptions say so.
+- Observing a write whose outcome was unconfirmed stops at once when a fresh join is refused with
+  `AUTH_EXPIRED`, `PERMISSION_DENIED`, or `POLICY_DENIED`, and a `RATE_LIMITED` join is tried only
+  once more, at the end of the window (#90). It used to rejoin every 250 ms for the whole window,
+  spending the project's join budget that the caller's next read needs. The result is still
+  `OUTCOME_UNKNOWN` (exit 5).
 
 ## [1.5.0] - 2026-12-06
 
