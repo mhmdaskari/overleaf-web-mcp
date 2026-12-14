@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -49,6 +49,16 @@ describe('local write sources', () => {
   test('reports a missing file as NOT_FOUND', async () => {
     await expect(resolveTextContent({ localPath: '/nonexistent/overleaf-web-mcp/main.tex' })).rejects.toMatchObject({
       code: 'NOT_FOUND',
+      details: { errno: 'ENOENT' },
+    })
+  })
+
+  test('reports a folder as INVALID_ARGUMENT with its errno, not as missing', async () => {
+    const folder = join(await mkdtemp(join(tmpdir(), 'overleaf-local-')), 'chapter.tex')
+    await mkdir(folder)
+    await expect(resolveTextContent({ localPath: folder })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      details: { errno: 'EISDIR' },
     })
   })
 })

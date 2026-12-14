@@ -198,6 +198,12 @@ describe('projects API', () => {
 
       await expect(api.importProjectZip('/tmp/paper.tar.gz')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
       await expect(api.importProjectZip('/nonexistent/paper.zip')).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      const folder = join(await mkdtemp(join(tmpdir(), 'overleaf-zip-')), 'paper.zip')
+      await mkdir(folder)
+      await expect(api.importProjectZip(folder)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        details: { errno: 'EISDIR' },
+      })
       expect(http.postForm).not.toHaveBeenCalled()
     })
 

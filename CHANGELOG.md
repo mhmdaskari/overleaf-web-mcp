@@ -80,6 +80,14 @@ such change is listed.
   replace with `overwrite: true` (#100), as `download_file` does. A `0600` backup used to become
   readable by others, and so was the partial download while it streamed.
 
+- A local file that cannot be read is `NOT_FOUND` when it is missing and `INVALID_ARGUMENT` otherwise,
+  with `details.errno` either way (#93), for `batch_upload`, `sync_directory`, `write_file` with
+  `localPath`, and `import_project_zip`, as the 0.6.2 entry and `docs/safety.md` promised. A folder
+  or an unreadable file used to be reported as missing, with no `details.errno`, and a file that
+  vanished while `sync_directory` read it surfaced as `REMOTE_ERROR` carrying the operating
+  system's message with its absolute path. A download whose folder cannot be checked is
+  `INVALID_ARGUMENT` with its errno; a missing one carries `details.errno: "ENOENT"`.
+
 ### Internal
 
 - The published package no longer carries source maps, which pointed at sources it does not

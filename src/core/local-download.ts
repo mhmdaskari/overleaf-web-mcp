@@ -66,16 +66,16 @@ function localWriteFailure(error: unknown, localPath: string): McpError {
 
 /**
  * A local file-system failure typed by its errno code alone: a missing file or folder is
- * `NOT_FOUND`, anything else `INVALID_ARGUMENT`. The message never carries the path or the
- * operating system's text, which names the resolved path.
+ * `NOT_FOUND`, anything else `INVALID_ARGUMENT`. The message carries only the path the caller gave,
+ * when given, never the operating system's text, which names the resolved path.
  */
-export function localFileFailure(error: unknown, action: 'read' | 'written'): McpError {
+export function localFileFailure(error: unknown, action: 'read' | 'written', localPath?: string): McpError {
   if (error instanceof McpError) return error
   const code = errnoCode(error)
   const known = code !== undefined && ERRNO_PATTERN.test(code)
   return new McpError(
     code === 'ENOENT' ? 'NOT_FOUND' : 'INVALID_ARGUMENT',
-    `The local file could not be ${action}${known ? ` (${code})` : ''}.`,
+    `${localPath === undefined ? 'The local file' : `Local file ${localPath}`} could not be ${action}${known ? ` (${code})` : ''}.`,
     { cause: error, ...(known ? { details: { errno: code } } : {}) }
   )
 }
@@ -124,9 +124,14 @@ export async function prepareLocalDownload(localPath: string, overwrite: boolean
   // is where the policy judged the write; replacing the link itself would write beside it instead.
   if (entry?.isSymbolicLink() === true && !overwrite) throw existsMismatch(localPath)
   const path = entry?.isSymbolicLink() === true ? await realOrNearest(given) : given
-  const folder = await stat(dirname(path)).catch(() => undefined)
+  const folder = await stat(dirname(path)).catch((error: unknown) => {
+    if (errnoCode(error) === 'ENOENT') return undefined
+    throw localWriteFailure(error, localPath)
+  })
   if (folder === undefined || !folder.isDirectory()) {
-    throw new McpError('NOT_FOUND', `The folder for ${localPath} does not exist.`)
+    throw new McpError('NOT_FOUND', `The folder for ${localPath} does not exist.`, {
+      ...(folder === undefined ? { details: { errno: 'ENOENT' } } : {}),
+    })
   }
   const existing = await stat(path).catch((error: unknown) => {
     if (errnoCode(error) === 'ENOENT') return undefined

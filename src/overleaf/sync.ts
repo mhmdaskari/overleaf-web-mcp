@@ -4,6 +4,7 @@ import { posix } from 'node:path'
 
 import type { ProgressReporter } from '../contracts/context.js'
 import { asMcpError, McpError, type McpErrorCode } from '../core/errors.js'
+import { localFileFailure } from '../core/local-download.js'
 import { gitBlobHash, gitBlobHashFile } from '../core/hash.js'
 import { loadSyncIgnoreRules } from '../core/ignore-rules.js'
 import { decodeUtf8Text } from '../core/local-file.js'
@@ -388,8 +389,7 @@ function errnoOf(error: unknown): unknown {
 
 /** Local read failures carry the caller's path and a typed code, never a raw errno message. */
 function localReadFailure(error: unknown, localPath: string): McpError {
-  if (error instanceof McpError) return error
-  return new McpError('NOT_FOUND', `Local file could not be read: ${localPath}`, { cause: error })
+  return localFileFailure(error, 'read', localPath)
 }
 
 function actionFor(work: UploadWork, writeMode: WriteMode): SyncAction {
@@ -1132,7 +1132,9 @@ export class SyncApi {
       await options.onProgress?.(read, total, `Read ${read} of ${total} documents`)
     }
     for (const { file, entity } of documents) {
-      const bytes = await readFile(file.absolutePath)
+      const bytes = await readFile(file.absolutePath).catch((error: unknown) => {
+        throw localReadFailure(error, file.path)
+      })
       if (gitBlobHash(bytes) !== file.hash) {
         throw new McpError('INVALID_ARGUMENT', `${file.path} changed while the folder was being compared. Try again.`)
       }
@@ -1379,7 +1381,11 @@ export class SyncApi {
       return work.remote?.id
     }
     if (action === 'create') {
-      const text = decodeUtf8Text(await readFile(work.file.absolutePath))
+      const text = decodeUtf8Text(
+        await readFile(work.file.absolutePath).catch((error: unknown) => {
+          throw localReadFailure(error, work.localPath)
+        })
+      )
       if (text === undefined) {
         throw new McpError(
           'INVALID_ARGUMENT',
