@@ -30,6 +30,10 @@ such change is listed.
   finding a display for the sign-in window (#95), as it does for every `OVERLEAF_` variable. It
   used to fail with `NOT_FOUND` (`details.reason: "no_display"`), or start Chrome with the empty
   value, even when the desktop session provided one.
+- `manage_history` `create_label` returns the label with `verified: false` when Overleaf answered
+  with it but the label list could not be read afterwards (#94), as its result already allowed. It
+  used to fail with `OUTCOME_UNKNOWN` (exit 5) although the label had been created and its id was
+  known.
 
 ## [1.5.0] - 2026-12-06
 

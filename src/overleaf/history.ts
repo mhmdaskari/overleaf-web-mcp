@@ -379,7 +379,11 @@ export class HistoryApi {
       }
       return { action: 'create_label', label: publicLabel(matches[0]!), verified: true, recoveredAfterTimeout: true }
     }
-    const verified = (await readBack()).some(label => label.id === created.id)
+    // Overleaf answered with the label, so a failed confirming read leaves it unverified, not unknown.
+    const verified = await this.#labels(projectId).then(
+      labels => labels.some(label => label.id === created.id),
+      () => false
+    )
     return { action: 'create_label', label: publicLabel(created), verified }
   }
 

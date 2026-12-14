@@ -320,6 +320,33 @@ describe('manage_history create_label', () => {
     }
   })
 
+  test('returns an answered label unverified when the confirming read fails', async () => {
+    let posted = false
+    const { runtime, directory } = await createTestRuntime({
+      fetcher: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.pathname === '/project/p/updates') return Response.json(updatesAt(12))
+        if (url.pathname === '/project/p/labels' && init?.method === 'POST') {
+          posted = true
+          return Response.json(storedLabel('label-new', 'Before revising', 12))
+        }
+        if (url.pathname === '/project/p/labels') return posted ? new Response('', { status: 403 }) : Response.json([])
+        throw new Error(`unexpected ${url.pathname}`)
+      },
+    })
+    try {
+      const result = await createOverleafService(runtime).manage_history({
+        projectId: 'p',
+        action: 'create_label',
+        comment: 'Before revising',
+      })
+      expect(result).toMatchObject({ label: { id: 'label-new' }, verified: false })
+    } finally {
+      await runtime.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   test.each([
     ['applied', true],
     ['not applied', false],
