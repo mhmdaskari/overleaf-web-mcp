@@ -829,7 +829,9 @@ What happens, in order:
    for a different project, folder, destination, or ignore list is `INVALID_ARGUMENT`.
 2. In mirror mode, `confirmDeleteCount` must equal the number of remote-only entries, else
    `CONFIRMATION_MISMATCH` and nothing changes.
-3. Uploads and writes, in path order. Missing folders are created first, each once; a folder
+3. Uploads and writes, in path order. The sync stops at the first `RATE_LIMITED`, with or without
+   `stopOnError`, and lists what was not attempted in `remaining` <!-- md:version 1.5.1 -->.
+   Missing folders are created first, each once; a folder
    that could not be created is not tried again for the next file inside it. Only folders that
    hold an uploaded file are created, so an empty local folder is not reproduced. A changed document
    is replaced with `write_file` semantics against the revision just compared, so a concurrent
@@ -894,7 +896,9 @@ Every path is resolved before anything is deleted, so a missing path fails the w
 is `INVALID_ARGUMENT`: deleting a folder removes everything inside it, so list the folder alone.
 Returns `status`, `completed` (`{ path, type, entityId }`), `failed`
 (`{ path, errorCode, message }`, where `errorCode` is one of the codes in the
-[safety model](safety.md#error-codes)), and `remaining` (`{ path }`).
+[safety model](safety.md#error-codes)), and `remaining` (`{ path }`). The call stops at the first
+`RATE_LIMITED`, with or without `stopOnError`, and lists the paths not attempted in `remaining`
+<!-- md:version 1.5.1 -->.
 
 ## LaTeX sections
 

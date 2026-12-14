@@ -513,6 +513,42 @@ describe('sync_directory', () => {
     expect(project.mutations).toEqual([])
   })
 
+  test('stops at RATE_LIMITED even without stopOnError, sending nothing more', async () => {
+    const project = new FakeProject({})
+    const root = await localFolder({ 'a.png': png(1), 'b.png': png(2), 'c.png': png(3) })
+    project.rateLimitUploads.add('b.png')
+
+    const result = await new SyncApi(project.deps()).syncDirectory(PROJECT, root, { mode: 'additive', unplanned: true })
+
+    expect(project.mutations).toEqual(['upload a.png'])
+    expect(result.failed.map(entry => [entry.destinationPath, entry.errorCode])).toEqual([['b.png', 'RATE_LIMITED']])
+    expect(result.remaining).toEqual([{ destinationPath: 'c.png', action: 'upload' }])
+  })
+
+  test('stops at a RATE_LIMITED folder creation too', async () => {
+    const project = new FakeProject({})
+    const deps = project.deps()
+    let folderCalls = 0
+    const api = new SyncApi({
+      ...deps,
+      manageEntity: async (projectId, action) => {
+        if (action.action !== 'create_folder') return await deps.manageEntity(projectId, action)
+        folderCalls += 1
+        throw new McpError('RATE_LIMITED', 'Overleaf rate-limited this request. Wait before retrying.', {
+          retryable: true,
+        })
+      },
+    })
+    const root = await localFolder({ 'one/a.png': png(1), 'two/b.png': png(2) })
+
+    const result = await api.syncDirectory(PROJECT, root, { mode: 'additive', unplanned: true })
+
+    expect(folderCalls).toBe(1)
+    expect(project.mutations).toEqual([])
+    expect(result.failed.map(entry => entry.errorCode)).toEqual(['RATE_LIMITED'])
+    expect(result.remaining.length).toBeGreaterThan(0)
+  })
+
   test('refuses with REMOTE_DRIFT, changing nothing, when the project or the folder changed since the plan', async () => {
     const project = new FakeProject({ 'main.tex': 'shared\n', 'fig.png': png(1) })
     const root = await localFolder({ 'main.tex': 'mine\n', 'fig.png': png(2) })
@@ -1052,6 +1088,30 @@ describe('delete_entities', () => {
       code: 'INVALID_ARGUMENT',
     })
     expect(project.mutations).toEqual([])
+  })
+
+  test('stops deleting at RATE_LIMITED even without stopOnError', async () => {
+    const project = new FakeProject({ 'a.png': png(1), 'b.png': png(2), 'c.png': png(3) })
+    const base = project.deps()
+    const api = new SyncApi({
+      ...base,
+      manageEntity: async (projectId, action) => {
+        if (action.path === 'b.png') {
+          throw new McpError('RATE_LIMITED', 'Overleaf rate-limited this request. Wait before retrying.', {
+            retryable: true,
+          })
+        }
+        return await base.manageEntity(projectId, action)
+      },
+    })
+
+    const result = await api.deleteEntities(PROJECT, ['a.png', 'b.png', 'c.png'], 3)
+    expect(result).toMatchObject({
+      status: 'partial',
+      failed: [{ path: 'b.png', errorCode: 'RATE_LIMITED' }],
+      remaining: [{ path: 'c.png' }],
+    })
+    expect(project.mutations).toEqual(['delete a.png'])
   })
 
   test('continues past a failed delete unless stopOnError is set', async () => {
