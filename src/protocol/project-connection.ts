@@ -390,10 +390,14 @@ export class ProjectConnection {
     let appliedTimer: NodeJS.Timeout | undefined
     let onApplied: ((message: unknown) => void) | undefined
     let onUpdateError: ((error: unknown, message?: unknown) => void) | undefined
+    let onDisconnect: (() => void) | undefined
+    // Overleaf's own refusal, which says more than the disconnect that follows it.
+    let refused: McpError | undefined
     const cleanup = (): void => {
       if (appliedTimer) clearTimeout(appliedTimer)
       if (onApplied) this.peer.removeListener('otUpdateApplied', onApplied)
       if (onUpdateError) this.peer.removeListener('otUpdateError', onUpdateError)
+      if (onDisconnect) this.peer.removeListener('disconnect', onDisconnect)
     }
     const applied = new Promise<void>((resolve, reject) => {
       onApplied = message => {
@@ -416,30 +420,38 @@ export class ProjectConnection {
         // Only the error string can carry document text or ids, so it is reduced to a known reason.
         if (error === 'update is too large') {
           // real-time sends this to the sender alone, before the update reaches the document.
-          reject(
-            new McpError(
-              'UPDATE_TOO_LARGE',
-              'Overleaf refused the update as too large and stored nothing. Split the change into smaller write_file or write_section calls, using a fresh revision for each call.',
-              { retryable: false, details: { outcome: 'not_applied', reason: 'update_too_large' } }
-            )
+          refused = new McpError(
+            'UPDATE_TOO_LARGE',
+            'Overleaf refused the update as too large and stored nothing. Split the change into smaller write_file or write_section calls, using a fresh revision for each call.',
+            { retryable: false, details: { outcome: 'not_applied', reason: 'update_too_large' } }
           )
+          reject(refused)
           return
         }
         // Any other error reaches every client joined to the document and may follow the update
         // being applied, or come from another client's update, so the outcome is unknown.
-        reject(
-          new McpError('OUTCOME_UNKNOWN', 'Overleaf reported an error on the document after the OT update was sent.', {
-            details: { event: 'otUpdateError', reason: upstreamReason(error) },
-          })
+        refused = new McpError(
+          'OUTCOME_UNKNOWN',
+          'Overleaf reported an error on the document after the OT update was sent.',
+          { details: { event: 'otUpdateError', reason: upstreamReason(error) } }
         )
+        reject(refused)
+      }
+      // A socket lost after the acknowledgement can no longer deliver otUpdateApplied.
+      onDisconnect = () => {
+        cleanup()
+        reject(new McpError('OUTCOME_UNKNOWN', 'The Overleaf socket closed before the OT update was confirmed.'))
       }
       this.peer.on('otUpdateApplied', onApplied)
       this.peer.on('otUpdateError', onUpdateError)
+      this.peer.on('disconnect', onDisconnect)
       appliedTimer = setTimeout(() => {
         cleanup()
         reject(new McpError('TIMEOUT', 'Timed out waiting for otUpdateApplied.'))
       }, this.#applyTimeoutMs)
     })
+    // It can settle while the acknowledgement is still awaited; it is awaited, or dropped, below.
+    void applied.catch(() => undefined)
 
     try {
       // The callback acknowledges receipt; only the matching event confirms application.
@@ -447,6 +459,7 @@ export class ProjectConnection {
       try {
         reply = await this.peer.call('applyOtUpdate', [docId, update], this.#applyTimeoutMs)
       } catch (error) {
+        if (refused !== undefined) throw refused
         // The socket was open, so the update was sent: any failure but a timeout leaves it unknown.
         throw error instanceof McpError && ['TIMEOUT', 'OUTCOME_UNKNOWN'].includes(error.code)
           ? error
@@ -463,7 +476,6 @@ export class ProjectConnection {
       await applied
     } catch (error) {
       cleanup()
-      void applied.catch(() => undefined)
       throw error
     }
   }

@@ -240,6 +240,59 @@ describe('project connection', () => {
     })
   })
 
+  test('keeps a too-large refusal that arrives before the acknowledgement, without an unhandled rejection', async () => {
+    const peer = new FakePeer()
+    let failCall: ((error: unknown) => void) | undefined
+    peer.call.mockImplementationOnce(
+      async () =>
+        await new Promise((_resolve, reject) => {
+          failCall = reject
+        })
+    )
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    try {
+      const connection = new ProjectConnection({
+        projectId: 'project',
+        peer,
+        join: { publicId: 'P.client', project, permissionsLevel: 'owner', protocolVersion: 2 },
+        supportedProtocolVersions: [2],
+      })
+      const pending = connection.submitUpdate('doc', { doc: 'doc', v: 4, op: [{ p: 0, i: 'x' }] })
+
+      peer.emit('otUpdateError', 'update is too large', { doc_id: 'doc' })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      failCall?.(new McpError('OUTCOME_UNKNOWN', 'Overleaf socket disconnected.'))
+
+      await expect(pending).rejects.toMatchObject({
+        code: 'UPDATE_TOO_LARGE',
+        details: { outcome: 'not_applied' },
+      })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off('unhandledRejection', unhandled)
+    }
+  })
+
+  test('fails at once with OUTCOME_UNKNOWN when the socket closes after the acknowledgement', async () => {
+    const peer = new FakePeer()
+    peer.call.mockResolvedValueOnce([null])
+    const connection = new ProjectConnection({
+      projectId: 'project',
+      peer,
+      join: { publicId: 'P.client', project, permissionsLevel: 'owner', protocolVersion: 2 },
+      supportedProtocolVersions: [2],
+      applyTimeoutMs: 60_000,
+    })
+    const pending = connection.submitUpdate('doc', { doc: 'doc', v: 4, op: [{ p: 0, i: 'x' }] })
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    peer.emit('disconnect')
+
+    await expect(pending).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' })
+  })
+
   test('keeps the cached project tree synchronized with collaborator events', () => {
     const peer = new FakePeer()
     const connection = new ProjectConnection({
