@@ -32,10 +32,8 @@
   "files": [
     "dist",
     "skills",
-    "docs/assets/overleaf-web-mcp-workflow.webp",
-    "docs/assets/overleaf-web-mcp-workflow-dark.webp",
     "README.md",
-    "CHANGELOG.md",
+    "/CHANGELOG.md",
     "LICENSE"
   ],
   "publishConfig": {

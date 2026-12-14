@@ -35,6 +35,8 @@ const FORBIDDEN = [
   /^node_modules\//u,
   /cookies?\.txt$/iu,
   /\.env$/u,
+  // Source maps point at src/, which is not published.
+  /\.map$/u,
 ]
 
 /** Every problem with a packed file list; empty when it is fit to publish. */

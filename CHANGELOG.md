@@ -80,6 +80,13 @@ such change is listed.
   replace with `overwrite: true` (#100), as `download_file` does. A `0600` backup used to become
   readable by others, and so was the partial download while it streamed.
 
+### Internal
+
+- The published package no longer carries source maps, which pointed at sources it does not
+  ship, the README's diagram images, now linked from GitHub as the dark one already was, or the
+  documentation's changelog stub (#101): 195 files instead of 292. `check-pack` refuses a `.map`
+  file.
+
 ## [1.5.0] - 2026-12-06
 
 For people at a terminal and for clients that can ask the user directly. Operation commands can
