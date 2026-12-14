@@ -120,8 +120,7 @@ describe('Netscape cookie jars', () => {
   test('never leaves the live jar empty while it adopts the file', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'overleaf-cookie-never-empty-'))
     const path = join(directory, 'cookies.txt')
-    const line = (name: string, value: string) =>
-      `.overleaf.test\tTRUE\t/\tTRUE\t2147483647\t${name}\t${value}\n`
+    const line = (name: string, value: string) => `.overleaf.test\tTRUE\t/\tTRUE\t2147483647\t${name}\t${value}\n`
     await writeFile(path, `# Netscape HTTP Cookie File\n${line('overleaf.sid', 'same')}${line('GCLB', 'a')}`, {
       mode: 0o600,
     })

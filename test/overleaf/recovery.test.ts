@@ -61,7 +61,9 @@ describe('unconfirmed write recovery', () => {
 
   test('observes a rate-limited window once more at its end', async () => {
     const observe = observations([new McpError('RATE_LIMITED', 'refused'), new McpError('RATE_LIMITED', 'refused')])
-    await expect(observeUnconfirmedWrite({ observe, classify, timeoutMs: 20, pollIntervalMs: 0 })).rejects.toMatchObject({
+    await expect(
+      observeUnconfirmedWrite({ observe, classify, timeoutMs: 20, pollIntervalMs: 0 })
+    ).rejects.toMatchObject({
       code: 'OUTCOME_UNKNOWN',
     })
     expect(observe).toHaveBeenCalledTimes(2)

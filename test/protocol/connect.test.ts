@@ -86,7 +86,10 @@ describe('project socket bootstrap', () => {
   })
 
   test('handshakes at the origin when a hand-built base URL carries a path', async () => {
-    const fetcher = vi.fn(async (_url: string) => new Response('', { status: 404 }))
+    const fetcher = vi.fn(async (url: string) => {
+      void url
+      return await Promise.resolve(new Response('', { status: 404 }))
+    })
     await expect(
       openProjectConnection({
         baseUrl: 'https://overleaf.test/project/',

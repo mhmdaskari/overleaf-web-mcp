@@ -557,9 +557,9 @@ describe('download_project_zip', () => {
       expect((await readdir(outside)).sort()).toEqual(['away.zip', 'link.zip'])
 
       // A link leading outside the roots is still refused.
-      await expect(
-        api.downloadProjectZip('p', join(outside, 'away.zip'), { overwrite: true })
-      ).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOT' })
+      await expect(api.downloadProjectZip('p', join(outside, 'away.zip'), { overwrite: true })).rejects.toMatchObject({
+        code: 'PATH_OUTSIDE_ROOT',
+      })
     }
   )
 
