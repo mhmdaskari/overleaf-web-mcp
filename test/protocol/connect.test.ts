@@ -85,6 +85,22 @@ describe('project socket bootstrap', () => {
     ).rejects.toMatchObject({ code: 'REMOTE_ERROR', retryable: true, details: { reason: 'disconnected' } })
   })
 
+  test('handshakes at the origin when a hand-built base URL carries a path', async () => {
+    const fetcher = vi.fn(async (_url: string) => new Response('', { status: 404 }))
+    await expect(
+      openProjectConnection({
+        baseUrl: 'https://overleaf.test/project/',
+        projectId: 'project',
+        jar: new CookieJar(),
+        supportedProtocolVersions: [2],
+        fetcher,
+        webSocketFactory: () => new FakeSocket(),
+        timeoutMs: 1_000,
+      })
+    ).rejects.toBeDefined()
+    expect(String(fetcher.mock.calls[0]?.[0])).toMatch(/^https:\/\/overleaf\.test\/socket\.io\/1\/\?/u)
+  })
+
   function join(
     webSocketFactory: () => FakeSocket,
     fetcher = vi.fn(async () => new Response('SOCKET_SESSION:60:60:websocket'))

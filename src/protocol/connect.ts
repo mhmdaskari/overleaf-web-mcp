@@ -95,7 +95,7 @@ export function classifyRejection(value: unknown): McpError {
 
 /** Performs the legacy handshake, validates project bootstrap data, and returns a live socket. */
 export async function openProjectConnection(options: OpenProjectConnectionOptions): Promise<ProjectConnection> {
-  const baseUrl = options.baseUrl.replace(/\/$/u, '')
+  const baseUrl = new URL(options.baseUrl).origin
   const timeoutMs = options.timeoutMs ?? 30_000
   const query = new URLSearchParams({
     projectId: options.projectId,

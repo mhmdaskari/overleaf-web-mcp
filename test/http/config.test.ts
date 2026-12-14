@@ -37,6 +37,28 @@ describe('configuration', () => {
     })
   })
 
+  test('keeps only the origin of the base URL', () => {
+    for (const value of ['https://www.overleaf.com/project?x=1', 'https://user:pw@www.overleaf.com/']) {
+      expect(readConfig({ OVERLEAF_COOKIE_JAR_FILE: '/tmp/c.txt', OVERLEAF_BASE_URL: value }).baseUrl).toBe(
+        'https://www.overleaf.com'
+      )
+    }
+  })
+
+  test("caps timer settings at the longest delay Node's timers accept", () => {
+    const config = readConfig({
+      OVERLEAF_COOKIE_JAR_FILE: '/tmp/c.txt',
+      OVERLEAF_REQUEST_TIMEOUT_MS: String(2 ** 32),
+      OVERLEAF_APPLY_TIMEOUT_MS: String(2 ** 32),
+      OVERLEAF_SOCKET_IDLE_TTL_MS: String(2 ** 32),
+    })
+    expect(config).toMatchObject({
+      requestTimeoutMs: 2 ** 31 - 1,
+      applyTimeoutMs: 2 ** 31 - 1,
+      socketIdleTtlMs: 2 ** 31 - 1,
+    })
+  })
+
   test('reads the retry and pacing settings, capping attempts at three and the interval at a minute', () => {
     const base = { OVERLEAF_COOKIE_JAR_FILE: '/tmp/cookies.txt' }
     expect(readConfig(base)).toMatchObject({ readAttempts: 3, minRequestIntervalMs: 0 })
