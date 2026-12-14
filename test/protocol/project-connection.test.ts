@@ -43,6 +43,27 @@ describe('project connection', () => {
     ).toThrowError(expect.objectContaining({ code: 'PROTOCOL_UNSUPPORTED' }))
   })
 
+  test('reports a timed-out read as retryable and stops offering the socket', async () => {
+    const peer = new FakePeer()
+    peer.call.mockRejectedValueOnce(
+      new McpError('TIMEOUT', 'Socket acknowledgement timed out for joinDoc.', { details: { event: 'joinDoc' } })
+    )
+    const connection = new ProjectConnection({
+      projectId: 'project',
+      peer,
+      join: { publicId: 'P.client', project, permissionsLevel: 'owner', protocolVersion: 2 },
+      supportedProtocolVersions: [2],
+      currentUserId: 'user',
+    })
+
+    await expect(connection.withDocument('doc', async document => document)).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      retryable: true,
+      details: { event: 'joinDoc' },
+    })
+    expect(connection.closed).toBe(true)
+  })
+
   test('joins and leaves one document session and decodes ShareJS lines', async () => {
     const peer = new FakePeer()
     peer.call

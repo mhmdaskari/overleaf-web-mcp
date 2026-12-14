@@ -477,6 +477,11 @@ export class ProjectConnection {
     try {
       return await this.peer.call(name, args, this.#callTimeoutMs)
     } catch (error) {
+      if (error instanceof McpError && error.code === 'TIMEOUT') {
+        // A socket that stopped answering is not reused: the cache replaces it on the next call.
+        this.#disconnected = true
+        throw new McpError('TIMEOUT', error.message, { retryable: true, details: { event: name }, cause: error })
+      }
       if (!(error instanceof McpError) || error.code !== 'OUTCOME_UNKNOWN') throw error
       throw new McpError('REMOTE_ERROR', 'The Overleaf socket closed before it answered.', {
         retryable: true,
