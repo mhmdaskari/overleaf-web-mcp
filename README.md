@@ -219,20 +219,22 @@ From 1.0.0 the tools, the command line, the stable `overleaf-web-mcp/core` surfa
 
 ## How it compares
 
-Against the three most-starred Overleaf MCP servers and the two closest in design, each checked against its own source code on 2026-12-06. ✅ supported, 🟡 partly, ❌ not supported; the [full comparison](https://mhmdaskari.github.io/overleaf-web-mcp/comparison/) has every capability checked and what each 🟡 means.
+Overleaf now offers its own [Overleaf MCP](https://docs.overleaf.com/integrations-and-add-ons/overleaf-mcp) on individual premium plans, for Claude, ChatGPT, Codex, and Antigravity. If you have such a plan and client and need only to read, edit, and compile text files, it is the officially supported choice. This project adds review comments, tracked-change decisions, history, binary files, folder sync, cloning, importing, archiving, and deleting projects, self-hosted Overleaf, any MCP client, a command line, and a TypeScript library.
 
-| | **This project** | [OverleafMCP](https://github.com/mjyoo2/OverleafMCP) | [olcli](https://github.com/aloth/olcli) | [overleaf-mcp-server](https://github.com/YounesBensafia/overleaf-mcp-server) | [overleaf-mcp-rt](https://github.com/DanielHou315/overleaf-mcp-rt) | [netique/overleaf-mcp](https://github.com/netique/overleaf-mcp) |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Connects through | Web session | Git bridge | Web session | Git bridge | Web session | Web session |
-| Tools | 41 | 8 | 22 | 5 | 29 | 33 |
-| Works without an MCP client (command line or library) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ |
-| Works without the Git bridge | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ |
-| Self-hosted Overleaf | ✅ | ❌ | ✅ | ❌ | ✅ | 🟡 |
-| Sends edits as collaborative OT operations, not whole files | ✅ | ❌ | 🟡 | ❌ | ✅ | ✅ |
-| Refuses an edit if the document changed since it was read | ✅ | 🟡 | ❌ | 🟡 | ✅ | 🟡 |
-| Writes as tracked changes when asked | ✅ | ❌ | 🟡 | ❌ | 🟡 | ✅ |
-| Accepts or rejects tracked changes | ✅ | ❌ | 🟡 | ❌ | ❌ | ✅ |
-| License | MIT | MIT | MIT | MIT | AGPL-3.0 | AGPL-3.0 |
+Against Overleaf's own server (checked against its documentation on 2026-12-14), the three most-starred Overleaf MCP servers, and the two closest in design (each checked against its own source code on 2026-12-06). ✅ supported, 🟡 partly, ❌ not supported, – not documented; the [full comparison](https://mhmdaskari.github.io/overleaf-web-mcp/comparison/) has every capability checked and what each 🟡 means.
+
+| | **This project** | [Overleaf MCP](https://docs.overleaf.com/integrations-and-add-ons/overleaf-mcp) (official) | [OverleafMCP](https://github.com/mjyoo2/OverleafMCP) | [olcli](https://github.com/aloth/olcli) | [overleaf-mcp-server](https://github.com/YounesBensafia/overleaf-mcp-server) | [overleaf-mcp-rt](https://github.com/DanielHou315/overleaf-mcp-rt) | [netique/overleaf-mcp](https://github.com/netique/overleaf-mcp) |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Connects through | Web session | Overleaf's hosted server | Git bridge | Web session | Git bridge | Web session | Web session |
+| Tools | 41 | 10 | 8 | 22 | 5 | 29 | 33 |
+| Works without an MCP client (command line or library) | ✅ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ |
+| Works without the Git bridge | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | ✅ |
+| Self-hosted Overleaf | ✅ | ❌ | ❌ | ✅ | ❌ | ✅ | 🟡 |
+| Sends edits as collaborative OT operations, not whole files | ✅ | – | ❌ | 🟡 | ❌ | ✅ | ✅ |
+| Refuses an edit if the document changed since it was read | ✅ | 🟡 | 🟡 | ❌ | 🟡 | ✅ | 🟡 |
+| Writes as tracked changes when asked | ✅ | 🟡 | ❌ | 🟡 | ❌ | 🟡 | ✅ |
+| Accepts or rejects tracked changes | ✅ | ❌ | ❌ | 🟡 | ❌ | ❌ | ✅ |
+| License | MIT | Overleaf service | MIT | MIT | MIT | AGPL-3.0 | AGPL-3.0 |
 
 ## Documentation
 

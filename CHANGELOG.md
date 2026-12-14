@@ -10,6 +10,16 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
+## [1.5.2] - Unreleased
+
+### Documentation
+
+- The comparison, in the README and on the site, adds Overleaf's own
+  [Overleaf MCP](https://docs.overleaf.com/integrations-and-add-ons/overleaf-mcp), checked against
+  its documentation on 2026-12-14: a hosted server with 10 tools for individual premium plans and
+  five named clients. The README says when it is the better choice, and the related projects in
+  the internals page list it.
+
 ## [1.5.1] - 2026-12-14
 
 Robustness and safety fixes from a code audit. Sign-in no longer opens an unauthenticated DevTools

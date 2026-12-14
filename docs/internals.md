@@ -232,6 +232,7 @@ servers.
 | Implementation | Connection model | Focus |
 | --- | --- | --- |
 | **This project** | Browser-assisted saved session plus private REST and Socket.IO/OT | Project and file management, tracked writing, compilation, review comments and tracked-change decisions, and recent history, from MCP, a shell, or TypeScript |
+| [Overleaf MCP](https://docs.overleaf.com/integrations-and-add-ons/overleaf-mcp) | Overleaf's own hosted server, OAuth sign-in | Official: reading, editing, and creating text files, compiling, and project settings, on individual premium plans with five named clients |
 | [`@netique/overleaf-mcp`](https://github.com/netique/overleaf-mcp) | Browser session plus private REST and Socket.IO/OT | A close web/OT peer with review comments and tracked-change workflows |
 | [`overleaf-mcp-rt`](https://github.com/DanielHou315/overleaf-mcp-rt) | Session authentication plus native OT | Real-time file, compile, and comment tooling for `www.overleaf.com` and Community Edition |
 | [`olcli`](https://github.com/aloth/olcli) | Session cookie plus private REST | A command-line client with an MCP mode: whole-file uploads, compilation, comments, and local-folder diffs |
