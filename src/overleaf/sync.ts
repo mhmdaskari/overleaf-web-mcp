@@ -13,7 +13,14 @@ import { scanLocalFolder, type IgnoredLocalEntry, type LocalFile } from '../core
 import { decodeRevision } from '../core/revision.js'
 import { normalizeLf } from '../core/text.js'
 import type { ReadFileResult, WriteFileResult, WriteMode } from './documents.js'
-import type { EntityAction, ManagedEntity, SkippedUpload, UploadedFile, UploadFileOptions } from './entities.js'
+import type {
+  EntityAction,
+  EntityStepOptions,
+  ManagedEntity,
+  SkippedUpload,
+  UploadedFile,
+  UploadFileOptions,
+} from './entities.js'
 import {
   normalizeProjectPath,
   parentPath,
@@ -47,7 +54,7 @@ export interface SyncDependencies {
     destinationName: string,
     options?: UploadFileOptions
   ): Promise<UploadedFile | SkippedUpload>
-  manageEntity(projectId: string, action: EntityAction): Promise<ManagedEntity>
+  manageEntity(projectId: string, action: EntityAction, options?: EntityStepOptions): Promise<ManagedEntity>
   /** Tracked writes need the signed-in user's id; without it a tracked sync is refused. */
   currentUserId?: string | undefined
   /** Defaults to allowing everything but ids that are not path-safe. */
@@ -610,11 +617,12 @@ export class SyncApi {
         continue
       }
       try {
-        await this.#deps.manageEntity(projectId, {
-          action: 'delete',
-          path: entity.path,
-          confirmPath: entity.path,
-        })
+        // Every path was resolved from one fresh tree, so the socket is kept until the end.
+        await this.#deps.manageEntity(
+          projectId,
+          { action: 'delete', path: entity.path, confirmPath: entity.path },
+          { keepConnection: true }
+        )
         result.completed.push({ path: entity.path, type: entity.type, entityId: entity.id })
       } catch (error) {
         const failure = asMcpError(error)
@@ -622,6 +630,10 @@ export class SyncApi {
         if (options.stopOnError === true || failure.code === 'RATE_LIMITED') halted = true
       }
       await options.onProgress?.(index + 1, targets.length, `Deleted ${index + 1} of ${targets.length}`)
+    }
+    // A fresh read drops the kept socket, whose tree may still list what was deleted.
+    if (result.completed.length + result.failed.length > 0) {
+      await this.#deps.getProjectTree(projectId).catch(() => undefined)
     }
     if (result.failed.length > 0 || result.remaining.length > 0) result.status = 'partial'
     return result
@@ -852,11 +864,13 @@ export class SyncApi {
         localPath,
         parentPath(destinationPath),
         posix.basename(destinationPath),
+        // The tree is read afresh once every upload was sent, so the socket is kept until then.
         onConflict === 'skip'
-          ? { ifExists: 'skip' }
+          ? { ifExists: 'skip', keepConnection: true }
           : {
               ifExists: 'replace',
               overwrite: true,
+              keepConnection: true,
               ...(uncheckedDocumentReplace === undefined ? {} : { uncheckedDocumentReplace }),
             }
       )
@@ -1480,11 +1494,7 @@ export class SyncApi {
     return verified
   }
 
-  async #deleteIfUnchanged(
-    projectId: string,
-    work: DeleteWork,
-    snapshot: Map<string, SnapshotEntry>
-  ): Promise<void> {
+  async #deleteIfUnchanged(projectId: string, work: DeleteWork, snapshot: Map<string, SnapshotEntry>): Promise<void> {
     const drift = new McpError(
       'REMOTE_DRIFT',
       `${work.destinationPath} changed after it was planned for deletion, so it was left in place. Run plan_sync again.`

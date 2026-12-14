@@ -321,7 +321,7 @@ export class OverleafRuntime implements OverleafServiceRuntime {
         await createDocument(created.runtime!, projectId, filePath, content, writeMode),
       uploadFile: async (projectId, localPath, destinationFolderPath, destinationName, options) =>
         await entities.uploadFile(projectId, localPath, destinationFolderPath, destinationName, options ?? {}),
-      manageEntity: async (projectId, action) => await entities.manageEntity(projectId, action),
+      manageEntity: async (projectId, action, options) => await entities.manageEntity(projectId, action, options),
       currentUserId: bootstrap.userId,
       policy,
     })

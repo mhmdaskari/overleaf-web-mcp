@@ -88,6 +88,13 @@ such change is listed.
   system's message with its absolute path. A download whose folder cannot be checked is
   `INVALID_ARGUMENT` with its errno; a missing one carries `details.errno: "ENOENT"`.
 
+- `batch_upload` and `delete_entities` keep one project socket across their steps instead of
+  rejoining the project after every upload and delete (#89). Overleaf allows about 45 joins a
+  minute on one project, so a few dozen files used to reach `RATE_LIMITED`, and the read-back that
+  classifies timed-out uploads could be refused too. Each call now joins about twice, plus once per
+  folder it creates; both still resolve every path from one fresh tree and read a fresh one at the
+  end. The join limit is listed in the safety model's Limits table.
+
 ### Internal
 
 - The published package no longer carries source maps, which pointed at sources it does not

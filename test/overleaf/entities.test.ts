@@ -77,6 +77,20 @@ describe('entity API', () => {
     expect(result).toMatchObject({ action: 'create_folder', created: { _id: 'f2', name: 'figures' } })
   })
 
+  test('keeps the project socket for a bulk step that asks to, and drops it otherwise', async () => {
+    const { api, connections } = harness()
+
+    await api.manageEntity(
+      'project',
+      { action: 'delete', path: 'chapters/old.tex', confirmPath: 'chapters/old.tex' },
+      { keepConnection: true }
+    )
+    expect(connections.invalidate).not.toHaveBeenCalled()
+
+    await api.manageEntity('project', { action: 'delete', path: 'chapters/old.tex', confirmPath: 'chapters/old.tex' })
+    expect(connections.invalidate).toHaveBeenCalledOnce()
+  })
+
   test('requires exact confirmPath before deleting', async () => {
     const { api, http } = harness()
 
