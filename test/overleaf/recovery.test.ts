@@ -48,6 +48,33 @@ describe('unconfirmed write recovery', () => {
     expect(observe).toHaveBeenCalledTimes(3)
   })
 
+  test.each(['AUTH_EXPIRED', 'PERMISSION_DENIED', 'POLICY_DENIED'] as const)(
+    'ends the window at the first %s observation, which would only repeat',
+    async code => {
+      const observe = observations([new McpError(code, 'refused'), 'target'])
+      await expect(
+        observeUnconfirmedWrite({ observe, classify, timeoutMs: 60_000, pollIntervalMs: 0 })
+      ).rejects.toMatchObject({ code: 'OUTCOME_UNKNOWN' })
+      expect(observe).toHaveBeenCalledOnce()
+    }
+  )
+
+  test('observes a rate-limited window once more at its end', async () => {
+    const observe = observations([new McpError('RATE_LIMITED', 'refused'), new McpError('RATE_LIMITED', 'refused')])
+    await expect(observeUnconfirmedWrite({ observe, classify, timeoutMs: 20, pollIntervalMs: 0 })).rejects.toMatchObject({
+      code: 'OUTCOME_UNKNOWN',
+    })
+    expect(observe).toHaveBeenCalledTimes(2)
+  })
+
+  test('still polls through a transient failure', async () => {
+    const observe = observations([new McpError('REMOTE_ERROR', 'lost', { retryable: true }), 'target'])
+    await expect(observeUnconfirmedWrite({ observe, classify, timeoutMs: 1_000, pollIntervalMs: 0 })).resolves.toEqual({
+      state: 'target',
+      observed: 'target',
+    })
+  })
+
   test('resolves with the original state when it is still live at the end of the window', async () => {
     const observe = observations(['original'])
 

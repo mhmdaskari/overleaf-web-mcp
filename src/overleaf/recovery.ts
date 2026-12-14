@@ -84,6 +84,8 @@ function defaultOther(): McpError {
   })
 }
 
+const REPEATING_FAILURES = new Set<string>(['AUTH_EXPIRED', 'PERMISSION_DENIED', 'POLICY_DENIED'])
+
 function defaultUnobserved(cause: unknown): McpError {
   return new McpError('OUTCOME_UNKNOWN', 'Could not observe the live state after the unconfirmed write.', { cause })
 }
@@ -93,7 +95,8 @@ function defaultUnobserved(cause: unknown): McpError {
  *
  * Observations repeat every `pollIntervalMs` until the target state is seen or `timeoutMs` has
  * passed; there is always at least one. A failed observation is retried within the window, unless
- * `rethrow` claims its error. The result is the target state as soon as it is seen, or the
+ * `rethrow` claims its error. `AUTH_EXPIRED`, `PERMISSION_DENIED`, and `POLICY_DENIED` end the
+ * window at once, and `RATE_LIMITED` is observed once more at its end. The result is the target state as soon as it is seen, or the
  * original state when that was the last observation of the window. A third state throws
  * `onOther` (by default `REVISION_CONFLICT` with `details.outcome: "unknown"`), and a window whose
  * last observation failed throws `onUnobserved` (by default `OUTCOME_UNKNOWN`), because the write
@@ -108,7 +111,8 @@ export async function observeUnconfirmedWrite<T>(
   const deadline = Date.now() + options.timeoutMs
   // The last observation decides: an original sighting followed by a failed observation is unobserved.
   let last: { ok: true; observed: T } | { ok: false; error: unknown } | undefined
-  do {
+  let finalTry = false
+  while (true) {
     try {
       last = { ok: true, observed: await options.observe() }
     } catch (error) {
@@ -120,9 +124,17 @@ export async function observeUnconfirmedWrite<T>(
       if (state === 'target') return { state, observed: last.observed }
       if (state === 'other') throw (options.onOther ?? defaultOther)(last.observed)
     }
-    if (Date.now() >= deadline) break
-    await new Promise<void>(resolve => setTimeout(resolve, options.pollIntervalMs))
-  } while (Date.now() <= deadline)
+    const code = !last.ok && last.error instanceof McpError ? last.error.code : undefined
+    // Each observation joins afresh; a refusal that will repeat is not worth another join.
+    if (code !== undefined && REPEATING_FAILURES.has(code)) break
+    if (finalTry || Date.now() >= deadline) break
+    // A rate-limited join is tried once more, at the end of the window.
+    finalTry = code === 'RATE_LIMITED'
+    await new Promise<void>(resolve =>
+      setTimeout(resolve, finalTry ? Math.max(0, deadline - Date.now()) : options.pollIntervalMs)
+    )
+    if (!finalTry && Date.now() > deadline) break
+  }
 
   if (last?.ok) return { state: 'original', observed: last.observed }
   throw (options.onUnobserved ?? defaultUnobserved)(last?.error)
