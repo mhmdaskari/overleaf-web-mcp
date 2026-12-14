@@ -14,6 +14,12 @@ such change is listed.
 
 ### Fixed
 
+- Sign-in (`login`, `sign_in`) talks to the browser window it opens over a private pipe instead of
+  a DevTools port on 127.0.0.1 (#92). The port needed no authentication, so for as long as the
+  window was open, up to 15 minutes, any program on the computer could connect to it and read the
+  Overleaf session as it was signed in. Chrome is started with `--remote-debugging-pipe`, and the
+  `DevToolsActivePort` file is no longer read.
+
 - A mirror `sync_directory` no longer deletes a remote-only document that a collaborator edited
   while the sync ran (#86). Just before a delete it checked only the entity's id and type, and a
   document keeps its id when edited and has no hash in the tree, so the edit was deleted. Each

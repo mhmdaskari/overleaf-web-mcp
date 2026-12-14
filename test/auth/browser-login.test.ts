@@ -78,7 +78,6 @@ describe('browser-assisted login', () => {
         findChrome: async () => '/opt/chrome',
         browserEnvironment: async () => ({}),
         spawnChrome: () => process,
-        readEndpoint: async () => 'ws://127.0.0.1/devtools/browser/id',
         connectCdp: async () => cdp,
         sleep: async () => undefined,
       }
@@ -131,7 +130,6 @@ describe('browser-assisted login', () => {
           findChrome: async () => '/opt/chrome',
           browserEnvironment: async () => ({}),
           spawnChrome: () => ({ exitCode: null, kill: () => true }),
-          readEndpoint: async () => 'ws://127.0.0.1/devtools/browser/id',
           connectCdp: async () => cdp,
           sleep: async () => {
             now += 2
@@ -176,7 +174,6 @@ describe('browser-assisted login', () => {
           findChrome: async () => '/opt/chrome',
           browserEnvironment: async () => ({}),
           spawnChrome: () => ({ exitCode: null, kill }),
-          readEndpoint: async () => 'ws://127.0.0.1/devtools/browser/id',
           connectCdp: async () => cdp,
           sleep: async () => {
             polls += 1
@@ -221,7 +218,7 @@ describe('browser-assisted login', () => {
           findChrome: async () => '/opt/chrome',
           browserEnvironment: async () => ({ PATH: '/usr/bin', WAYLAND_DISPLAY: 'wayland-0' }),
           spawnChrome,
-          readEndpoint: async () => {
+          connectCdp: async () => {
             throw stopped
           },
         }
