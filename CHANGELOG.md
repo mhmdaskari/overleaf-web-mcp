@@ -64,7 +64,9 @@ such change is listed.
   `OUTCOME_UNKNOWN` (exit 5).
 - A document write whose socket closes after Overleaf acknowledged it fails with
   `OUTCOME_UNKNOWN` at once, and recovery starts, instead of waiting the full
-  `OVERLEAF_APPLY_TIMEOUT_MS` and failing with `TIMEOUT` (#85). Overleaf refusing an update as too
+  `OVERLEAF_APPLY_TIMEOUT_MS` and failing with `TIMEOUT` (#85). When recovery then finds the write
+  not applied, the error is `REMOTE_ERROR` with `details.outcome: "not_applied"`, as for a socket
+  that closed before the acknowledgement, where it used to be `TIMEOUT`; nothing timed out. Overleaf refusing an update as too
   large before acknowledging it is reported as `UPDATE_TOO_LARGE` (`details.outcome:
   "not_applied"`) rather than `OUTCOME_UNKNOWN`, and no longer leaves an unhandled promise rejection,
   which could end the process.
