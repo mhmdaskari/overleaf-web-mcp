@@ -1,18 +1,21 @@
 import { spawn } from 'node:child_process'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { Readable, Writable } from 'node:stream'
 
 import { Cookie, CookieJar } from 'tough-cookie'
 
 import { McpError } from '../core/errors.js'
 import { defaultSleep } from '../core/retry.js'
 import { CdpClient } from './cdp.js'
-import { chromeLaunchArguments, findChromeExecutable, readDevToolsEndpoint } from './chrome.js'
+import { chromeLaunchArguments, findChromeExecutable } from './chrome.js'
 import { chromeEnvironment } from './display.js'
 
 export interface BrowserProcess {
   exitCode: number | null
   kill(signal?: NodeJS.Signals | number): boolean
+  /** Descriptors 3 and 4 carry the DevTools pipe. */
+  stdio?: ReadonlyArray<Readable | Writable | null | undefined>
 }
 
 export interface CdpTransport {
@@ -46,10 +49,17 @@ export interface BrowserLoginDependencies {
   /** The environment Chrome starts with; on Linux it names the desktop display. */
   browserEnvironment?: () => Promise<NodeJS.ProcessEnv>
   spawnChrome?: (executable: string, args: string[], env: NodeJS.ProcessEnv) => BrowserProcess
-  readEndpoint?: (profileDir: string, timeoutMs?: number) => Promise<string>
-  connectCdp?: (url: string) => Promise<CdpTransport>
+  connectCdp?: (browser: BrowserProcess) => Promise<CdpTransport>
   sleep?: (ms: number) => Promise<void>
   now?: () => number
+}
+
+async function connectOverPipe(browser: BrowserProcess): Promise<CdpTransport> {
+  const [, , , input, output] = browser.stdio ?? []
+  if (!(input instanceof Writable) || !(output instanceof Readable)) {
+    throw new McpError('PROTOCOL_UNSUPPORTED', 'Chrome started without its DevTools pipe.')
+  }
+  return await Promise.resolve(new CdpClient(input, output))
 }
 
 function domainApplies(domain: string, hostname: string): boolean {
@@ -91,10 +101,9 @@ export async function captureBrowserSession(
   const spawnChrome =
     dependencies.spawnChrome ??
     ((executable: string, args: string[], env: NodeJS.ProcessEnv) =>
-      spawn(executable, args, { env, stdio: 'ignore', detached: false }))
+      spawn(executable, args, { env, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], detached: false }))
   const browserEnvironment = dependencies.browserEnvironment ?? (async () => await chromeEnvironment())
-  const readEndpoint = dependencies.readEndpoint ?? readDevToolsEndpoint
-  const connectCdp = dependencies.connectCdp ?? (async (url: string) => await CdpClient.connect(url))
+  const connectCdp = dependencies.connectCdp ?? connectOverPipe
   const sleep = dependencies.sleep ?? defaultSleep
   const now = dependencies.now ?? Date.now
   const baseUrl = new URL(options.baseUrl)
@@ -105,7 +114,7 @@ export async function captureBrowserSession(
   stopIfAborted()
   // A dedicated profile avoids exposing or modifying the user's everyday browser session.
   await mkdir(options.browserProfileDir, { recursive: true, mode: 0o700 })
-  // Chrome may leave this discovery file behind after an unclean exit.
+  // Left behind by releases that used a debugging port; it names a port that is gone.
   await rm(join(options.browserProfileDir, 'DevToolsActivePort'), { force: true })
   const executable = await findChrome(options.browserPath)
   const env = await browserEnvironment()
@@ -113,13 +122,21 @@ export async function captureBrowserSession(
   const browser = spawnChrome(executable, chromeLaunchArguments(options.browserProfileDir), env)
   let cdp: CdpTransport | undefined
   try {
-    const endpoint = await readEndpoint(options.browserProfileDir, 10_000)
-    cdp = await connectCdp(endpoint)
-    const targets = await cdp.send<{
-      targetInfos: Array<{ targetId: string; type: string }>
-    }>('Target.getTargets')
-    const page = targets.targetInfos.find(target => target.type === 'page')
-    if (!page) throw new McpError('NOT_FOUND', 'Chrome opened without a page for login.')
+    cdp = await connectCdp(browser)
+    // Chrome answers once it has started, which can take a few seconds the first time.
+    const opened = now() + 10_000
+    let page: { targetId: string; type: string } | undefined
+    while (page === undefined) {
+      const targets = await cdp.send<{
+        targetInfos: Array<{ targetId: string; type: string }>
+      }>('Target.getTargets', {}, undefined, 10_000)
+      page = targets.targetInfos.find(target => target.type === 'page')
+      if (page !== undefined) break
+      if (now() >= opened || browser.exitCode !== null) {
+        throw new McpError('NOT_FOUND', 'Chrome opened without a page for login.')
+      }
+      await sleep(100)
+    }
     const attached = await cdp.send<{ sessionId: string }>('Target.attachToTarget', {
       targetId: page.targetId,
       flatten: true,

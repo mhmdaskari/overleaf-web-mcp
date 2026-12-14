@@ -1,4 +1,4 @@
-import WebSocket from 'ws'
+import type { Readable, Writable } from 'node:stream'
 
 import { McpError } from '../core/errors.js'
 
@@ -15,50 +15,41 @@ interface CdpResponse {
 }
 
 /**
- * Minimal Chrome DevTools Protocol transport for the interactive login flow.
- * Numeric command IDs are correlated while unrelated browser notifications are ignored.
+ * Minimal Chrome DevTools Protocol client for the interactive login flow, over the pipe Chrome
+ * opens with `--remote-debugging-pipe`. Unlike a debugging port, no other local process can reach
+ * it. Numeric command IDs are correlated while unrelated browser notifications are ignored.
  */
 export class CdpClient {
-  readonly #socket: WebSocket
+  readonly #input: Writable
   readonly #pending = new Map<number, PendingCommand>()
+  #buffered: Buffer = Buffer.alloc(0)
   #nextId = 1
   #closed = false
 
-  private constructor(socket: WebSocket) {
-    this.#socket = socket
-    socket.on('message', data => this.#handleMessage(data))
-    socket.on('error', error => this.#failAll(error))
-    socket.on('close', () => {
+  /**
+   * `input` is the pipe Chrome reads commands from (its file descriptor 3), `output` the one it
+   * writes replies to (descriptor 4). Each message is JSON ended by a NUL byte, which neither
+   * JSON text nor UTF-8 can otherwise contain.
+   */
+  constructor(input: Writable, output: Readable) {
+    this.#input = input
+    output.on('data', (chunk: Buffer) => this.#receive(chunk))
+    const lost = (): void => {
       this.#closed = true
       this.#failAll(new McpError('OUTCOME_UNKNOWN', 'Chrome login connection closed.'))
-    })
+    }
+    output.on('close', lost)
+    output.on('end', lost)
+    output.on('error', lost)
+    input.on('error', lost)
   }
 
   get closed(): boolean {
     return this.#closed
   }
 
-  static async connect(url: string, timeoutMs = 5_000): Promise<CdpClient> {
-    const socket = new WebSocket(url)
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        socket.close()
-        reject(new McpError('TIMEOUT', 'Timed out connecting to Chrome for login.'))
-      }, timeoutMs)
-      socket.once('open', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-      socket.once('error', error => {
-        clearTimeout(timer)
-        reject(error)
-      })
-    })
-    return new CdpClient(socket)
-  }
-
   send<T>(method: string, params: Record<string, unknown> = {}, sessionId?: string, timeoutMs = 5_000): Promise<T> {
-    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) {
+    if (this.#closed || this.#input.writableEnded) {
       return Promise.reject(new McpError('OUTCOME_UNKNOWN', 'Chrome login connection is closed.'))
     }
     const id = this.#nextId++
@@ -72,22 +63,30 @@ export class CdpClient {
         reject,
         timer,
       })
-      this.#socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
+      this.#input.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`)
     })
   }
 
   close(): void {
-    if (!this.#closed) this.#socket.close()
+    if (this.#closed) return
+    this.#closed = true
+    this.#input.end()
+    this.#failAll(new McpError('OUTCOME_UNKNOWN', 'Chrome login connection closed.'))
   }
 
-  #handleMessage(raw: WebSocket.RawData): void {
+  #receive(chunk: Buffer): void {
+    this.#buffered = Buffer.concat([this.#buffered, chunk])
+    let end = this.#buffered.indexOf(0)
+    while (end !== -1) {
+      this.#handleMessage(this.#buffered.subarray(0, end).toString('utf8'))
+      this.#buffered = this.#buffered.subarray(end + 1)
+      end = this.#buffered.indexOf(0)
+    }
+  }
+
+  #handleMessage(payload: string): void {
     let message: CdpResponse
     try {
-      const payload = Buffer.isBuffer(raw)
-        ? raw.toString('utf8')
-        : Array.isArray(raw)
-          ? Buffer.concat(raw).toString('utf8')
-          : Buffer.from(new Uint8Array(raw)).toString('utf8')
       message = JSON.parse(payload) as CdpResponse
     } catch {
       return

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { describe, expect, test } from 'vitest'
 
-import { chromeLaunchArguments, findChromeExecutable, readDevToolsEndpoint } from '../../src/auth/chrome.js'
+import { chromeLaunchArguments, findChromeExecutable } from '../../src/auth/chrome.js'
 
 describe('Chrome discovery and launch configuration', () => {
   test('uses an explicit executable when it is runnable', async () => {
@@ -23,10 +23,10 @@ describe('Chrome discovery and launch configuration', () => {
     })
   })
 
-  test('uses an isolated profile and an ephemeral debugging port', () => {
+  test('uses an isolated profile and a debugging pipe, never a port', () => {
     expect(chromeLaunchArguments('/tmp/overleaf-profile')).toEqual(
       expect.arrayContaining([
-        '--remote-debugging-port=0',
+        '--remote-debugging-pipe',
         '--user-data-dir=/tmp/overleaf-profile',
         '--no-first-run',
         '--no-default-browser-check',
@@ -34,12 +34,8 @@ describe('Chrome discovery and launch configuration', () => {
         'about:blank',
       ])
     )
-  })
-
-  test('reads the browser websocket endpoint from DevToolsActivePort', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'overleaf-devtools-'))
-    await writeFile(join(directory, 'DevToolsActivePort'), '43123\n/devtools/browser/browser-id\n')
-
-    await expect(readDevToolsEndpoint(directory, 250)).resolves.toBe('ws://127.0.0.1:43123/devtools/browser/browser-id')
+    expect(chromeLaunchArguments('/tmp/overleaf-profile').some(arg => arg.startsWith('--remote-debugging-port'))).toBe(
+      false
+    )
   })
 })

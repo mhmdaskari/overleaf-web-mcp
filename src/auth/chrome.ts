@@ -1,5 +1,5 @@
 import { constants } from 'node:fs'
-import { access, readFile } from 'node:fs/promises'
+import { access } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
@@ -92,37 +92,12 @@ export async function findChromeExecutable(
 
 export function chromeLaunchArguments(profileDir: string): string[] {
   return [
-    '--remote-debugging-port=0',
+    // A pipe, not a port: an open debugging port would let any local process read the session.
+    '--remote-debugging-pipe',
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
     '--no-default-browser-check',
     '--new-window',
     'about:blank',
   ]
-}
-
-/** Reads the ephemeral CDP endpoint written by Chrome when port zero is requested. */
-export async function readDevToolsEndpoint(
-  profileDir: string,
-  timeoutMs = 10_000,
-  sleep: (ms: number) => Promise<void> = async ms => await new Promise(resolve => setTimeout(resolve, ms))
-): Promise<string> {
-  const deadline = Date.now() + timeoutMs
-  const endpointFile = join(profileDir, 'DevToolsActivePort')
-  while (Date.now() < deadline) {
-    try {
-      const [portText, websocketPath] = (await readFile(endpointFile, 'utf8')).trim().split(/\r?\n/u)
-      const port = Number(portText)
-      if (Number.isSafeInteger(port) && port > 0 && websocketPath?.startsWith('/')) {
-        return `ws://127.0.0.1:${port}${websocketPath}`
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    }
-    await sleep(50)
-  }
-  throw new McpError(
-    'TIMEOUT',
-    `Chrome did not expose its login connection within ${timeoutMs}ms. Verify the browser installation and profile directory permissions.`
-  )
 }

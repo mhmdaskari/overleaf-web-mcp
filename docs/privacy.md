@@ -23,7 +23,10 @@ content, no usage statistics.
   use, downloads the `overleaf-web-mcp` package and its dependencies from the npm registry, as any
   `npx` command does.
 - **Your sign-in page.** The sign-in window is an ordinary browser window, so it loads whatever
-  sign-in page your Overleaf account uses, such as your institution's single sign-on.
+  sign-in page your Overleaf account uses, such as your institution's single sign-on. The
+  server reads the session from that window over a private pipe to the browser it started; it opens
+  no network port that another program on your computer could connect to
+  <!-- md:version 1.5.1 -->.
 
 There is no telemetry, analytics, crash reporting, or update check.
 
