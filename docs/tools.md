@@ -669,7 +669,8 @@ while it sends it, so a transfer cut short still arrives with HTTP 200; one with
 record, or one that stops before its first four bytes, fails with `REMOTE_ERROR`,
 `retryable: true`. Either way nothing is written. Only
 a complete archive is moved into place. With `overwrite: true` the existing file is replaced in
-one step, so a failed download leaves it intact; without it, a file that appeared at `localPath`
+one step, so a failed download leaves it intact, and keeps the old file's permission bits
+<!-- md:version 1.5.1 -->; without it, a file that appeared at `localPath`
 in the meantime is not replaced (`CONFIRMATION_MISMATCH`). The temporary file is removed on every
 failure.
 
@@ -1248,7 +1249,8 @@ before anything is requested. It is requested only from the project's own route,
 per-user compile, as Overleaf CE and Server Pro do by default), never from a URL in Overleaf's
 response. An
 existing `localPath` without `overwrite: true` is `CONFIRMATION_MISMATCH` and nothing is
-downloaded; a replacement is atomic, so a failed download leaves the old file. A `.pdf` that does
+downloaded; a replacement is atomic, so a failed download leaves the old file, and keeps its
+permission bits <!-- md:version 1.5.1 -->. A `.pdf` that does
 not start with `%PDF-` is `PROTOCOL_UNSUPPORTED` and nothing is written. `NO_BUILD`, `NOT_FOUND`,
 and `BUILD_NOT_FOUND` are as for `get_compile_log`; an `output.blg` or `output.bbl` left over from
 an earlier build is `NOT_FOUND`, like any file the build did not produce. Returns the absolute

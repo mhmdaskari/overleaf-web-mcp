@@ -49,6 +49,9 @@ such change is listed.
   once more, at the end of the window (#90). It used to rejoin every 250 ms for the whole window,
   spending the project's join budget that the caller's next read needs. The result is still
   `OUTCOME_UNKNOWN` (exit 5).
+- `download_project_zip` and `download_compile_output` keep the permission bits of a file they
+  replace with `overwrite: true` (#100), as `download_file` does. A `0600` backup used to become
+  readable by others, and so was the partial download while it streamed.
 
 ## [1.5.0] - 2026-12-06
 
