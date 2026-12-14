@@ -49,6 +49,9 @@ function text(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return raw === undefined || raw.trim() === '' ? undefined : raw
 }
 
+/** The longest delay Node's timers accept; a longer one fires after 1 ms. */
+const MAX_TIMER_MS = 2 ** 31 - 1
+
 function positiveInteger(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = text(env, name)
   if (raw === undefined) return fallback
@@ -146,7 +149,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, context: Config
   const enabledToolsets = toolsets(env, 'OVERLEAF_TOOLSETS')
 
   return {
-    baseUrl: baseUrl.href.replace(/\/$/u, ''),
+    // REST and login resolve absolute paths against the origin; the socket must use the same one.
+    baseUrl: baseUrl.origin,
     cookieJarFile,
     ...(browserPath === undefined ? {} : { browserPath }),
     browserProfileDir: text(env, 'OVERLEAF_BROWSER_PROFILE_DIR') ?? authPaths.browserProfileDir,
@@ -154,9 +158,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, context: Config
     maxDocLength: positiveInteger(env, 'OVERLEAF_MAX_DOC_LENGTH', 2 * 1024 * 1024),
     maxUpdateChars: positiveInteger(env, 'OVERLEAF_MAX_UPDATE_CHARS', 7 * 1024 * 1024),
     socketCacheSize: positiveInteger(env, 'OVERLEAF_SOCKET_CACHE_SIZE', 2),
-    socketIdleTtlMs: positiveInteger(env, 'OVERLEAF_SOCKET_IDLE_TTL_MS', 90_000),
-    requestTimeoutMs: positiveInteger(env, 'OVERLEAF_REQUEST_TIMEOUT_MS', 30_000),
-    applyTimeoutMs: positiveInteger(env, 'OVERLEAF_APPLY_TIMEOUT_MS', 30_000),
+    socketIdleTtlMs: Math.min(positiveInteger(env, 'OVERLEAF_SOCKET_IDLE_TTL_MS', 90_000), MAX_TIMER_MS),
+    requestTimeoutMs: Math.min(positiveInteger(env, 'OVERLEAF_REQUEST_TIMEOUT_MS', 30_000), MAX_TIMER_MS),
+    applyTimeoutMs: Math.min(positiveInteger(env, 'OVERLEAF_APPLY_TIMEOUT_MS', 30_000), MAX_TIMER_MS),
     recoveryTimeoutMs: positiveInteger(env, 'OVERLEAF_RECOVERY_TIMEOUT_MS', 30_000),
     compileTimeoutMs: Math.min(positiveInteger(env, 'OVERLEAF_COMPILE_TIMEOUT_MS', 120_000), 15 * 60_000),
     readAttempts: Math.min(positiveInteger(env, 'OVERLEAF_READ_ATTEMPTS', MAX_READ_ATTEMPTS), MAX_READ_ATTEMPTS),

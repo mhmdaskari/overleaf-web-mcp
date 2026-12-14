@@ -10,6 +10,20 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
+## [1.5.1] - Unreleased
+
+### Fixed
+
+- `OVERLEAF_BASE_URL` keeps only its origin (#97). A path, query, or user name in it used to reach
+  the collaboration socket's handshake and `Origin` header, so every document tool failed with
+  "handshake returned HTTP 404" while project listing worked, and project URLs carried the path
+  twice. The socket now also uses the origin of a hand-built `AppConfig.baseUrl`.
+- `OVERLEAF_REQUEST_TIMEOUT_MS`, `OVERLEAF_APPLY_TIMEOUT_MS`, and `OVERLEAF_SOCKET_IDLE_TTL_MS` are
+  capped at 2147483647 ms (#99), the longest delay Node's timers accept. A larger value used to fire
+  after 1 ms, timing out every call and printing a plain-text warning on stderr, or to fail every
+  call with `REMOTE_ERROR`.
+- `ws` is at least 8.23.1, past GHSA-37g9-w4hg-h9qr (#87).
+
 ## [1.5.0] - 2026-12-06
 
 For people at a terminal and for clients that can ask the user directly. Operation commands can

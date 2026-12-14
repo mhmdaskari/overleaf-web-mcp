@@ -13,7 +13,7 @@ container, can leave an optional setting blank.
 
 | Variable | Default | Purpose | Since |
 | --- | ---: | --- | --- |
-| `OVERLEAF_BASE_URL` | `https://www.overleaf.com` | Target Overleaf origin. Use the same value for `login`, `serve`, and every other command. | <!-- md:version 0.1.0 --> |
+| `OVERLEAF_BASE_URL` | `https://www.overleaf.com` | Target Overleaf origin. Use the same value for `login`, `serve`, and every other command. A path, query, or user name in the value is dropped. | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_COOKIE_JAR_FILE` | Platform configuration directory | Saved-session path override | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_BROWSER_PATH` | Auto-detected | Chrome-family executable used by `login` | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_BROWSER_PROFILE_DIR` | Platform configuration directory | Dedicated login profile | <!-- md:version 0.1.0 --> |
@@ -22,9 +22,9 @@ container, can leave an optional setting blank.
 | `OVERLEAF_MAX_DOC_LENGTH` | `2097152` | Fallback maximum UTF-16 document length | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_MAX_UPDATE_CHARS` | `7340032` | Conservative serialized OT update limit | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_SOCKET_CACHE_SIZE` | `2` | Maximum cached project sockets | <!-- md:version 0.1.0 --> |
-| `OVERLEAF_SOCKET_IDLE_TTL_MS` | `90000` | Idle project-socket lifetime | <!-- md:version 0.1.0 --> |
-| `OVERLEAF_REQUEST_TIMEOUT_MS` | `30000` | REST and collaboration-call timeout | <!-- md:version 0.1.0 --> |
-| `OVERLEAF_APPLY_TIMEOUT_MS` | `30000` | OT acknowledgement and application timeout | <!-- md:version 0.1.0 --> |
+| `OVERLEAF_SOCKET_IDLE_TTL_MS` | `90000` | Idle project-socket lifetime, capped at 2147483647 (about 24.8 days) | <!-- md:version 0.1.0 --> |
+| `OVERLEAF_REQUEST_TIMEOUT_MS` | `30000` | REST and collaboration-call timeout, capped at 2147483647 (about 24.8 days) | <!-- md:version 0.1.0 --> |
+| `OVERLEAF_APPLY_TIMEOUT_MS` | `30000` | OT acknowledgement and application timeout, capped at 2147483647 (about 24.8 days) | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_RECOVERY_TIMEOUT_MS` | `30000` | Ambiguous-mutation observation window | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_COMPILE_TIMEOUT_MS` | `120000` | Default compile wait, capped at 15 minutes | <!-- md:version 0.1.0 --> |
 | `OVERLEAF_READ_ATTEMPTS` | `3` | Attempts of a read after a transient failure, 1 (no retry) to 3; see [retries and pacing](#retries-and-pacing) | <!-- md:version 1.0.0 --> |
