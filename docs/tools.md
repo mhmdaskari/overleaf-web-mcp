@@ -851,8 +851,9 @@ What happens, in order:
 4. The tree is read back, and an upload that is not there, or whose hash does not match the
    local file, is moved to `failed` with `REMOTE_ERROR`.
 5. Deletes, in mirror mode only, and only if nothing so far failed. Just before each delete, the
-   entity's id, and for a folder everything inside it, is checked against the plan; anything
-   that changed is left in place and reported as `REMOTE_DRIFT`.
+   entity's id, and for a folder everything inside it, is checked against the plan, a document by
+   its revision too <!-- md:version 1.5.1 -->; anything that changed is left in place and reported
+   as `REMOTE_DRIFT`.
 
 No step is retried automatically. Returns `status` (`complete`, or `partial` when anything failed
 or was not attempted), `mode`, `completed` (`{ destinationPath, action, entityId? }`), `failed`

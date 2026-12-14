@@ -1327,7 +1327,7 @@ export class SyncApi {
         }
         try {
           attempts += 1
-          await this.#deleteIfUnchanged(projectId, work)
+          await this.#deleteIfUnchanged(projectId, work, plan.snapshot)
           completed.push({ destinationPath: work.destinationPath, action: 'delete', entityId: work.entityId })
         } catch (error) {
           record(syncFailure(work.destinationPath, 'delete', asMcpError(error)))
@@ -1474,7 +1474,11 @@ export class SyncApi {
     return verified
   }
 
-  async #deleteIfUnchanged(projectId: string, work: DeleteWork): Promise<void> {
+  async #deleteIfUnchanged(
+    projectId: string,
+    work: DeleteWork,
+    snapshot: Map<string, SnapshotEntry>
+  ): Promise<void> {
     const drift = new McpError(
       'REMOTE_DRIFT',
       `${work.destinationPath} changed after it was planned for deletion, so it was left in place. Run plan_sync again.`
@@ -1491,6 +1495,12 @@ export class SyncApi {
           .join('\n')
       const inside = tree.entities.filter(entity => entity.path.startsWith(`${work.destinationPath}/`))
       if (signature(inside) !== signature(work.inside)) throw drift
+    }
+    // A document keeps its id when edited and has no hash, so its revision is compared with the plan's.
+    for (const entity of [work.entity, ...work.inside]) {
+      if (entity.type !== 'doc') continue
+      const { revision } = await this.#deps.readFile(projectId, entity.path)
+      if (revisionFingerprint(revision) !== snapshot.get(entity.path)?.fingerprint) throw drift
     }
     await this.#deps.manageEntity(projectId, {
       action: 'delete',

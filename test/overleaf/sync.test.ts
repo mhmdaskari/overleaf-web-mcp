@@ -607,6 +607,42 @@ describe('sync_directory', () => {
     ).rejects.toMatchObject({ code: 'REMOTE_DRIFT' })
   })
 
+  test('leaves a remote-only document a collaborator edited mid-sync in place, with REMOTE_DRIFT', async () => {
+    const project = new FakeProject({
+      'notes.tex': 'notes\n',
+      'scratch.tex': 'scratch\n',
+      'old/draft.tex': 'draft\n',
+      'old/fig.png': png(1),
+    })
+    const root = await localFolder({ 'new.png': png(2) })
+    const plan = await new SyncApi(project.deps()).planSync(PROJECT, root)
+    const deps = project.deps()
+    const api = new SyncApi({
+      ...deps,
+      uploadFile: async (...args: Parameters<typeof deps.uploadFile>) => {
+        // Edits land while the upload runs, after the plan was checked and before any delete.
+        project.edit('notes.tex', 'theirs\n')
+        project.edit('old/draft.tex', 'their draft\n')
+        return await deps.uploadFile(...args)
+      },
+    })
+
+    const result = await api.syncDirectory(PROJECT, root, {
+      mode: 'mirror',
+      planToken: plan.planToken,
+      confirmDeleteCount: plan.remoteOnly.length,
+    })
+
+    expect(result.failed.map(entry => [entry.destinationPath, entry.errorCode]).sort()).toEqual([
+      ['notes.tex', 'REMOTE_DRIFT'],
+      ['old', 'REMOTE_DRIFT'],
+    ])
+    expect(project.entities.get('notes.tex')?.content).toBe('theirs\n')
+    expect(project.entities.get('old/draft.tex')?.content).toBe('their draft\n')
+    // An unedited remote-only document is still deleted.
+    expect(project.entities.has('scratch.tex')).toBe(false)
+  })
+
   test('requires the exact remote-only count in mirror mode and checks it before any change', async () => {
     const project = new FakeProject({ 'stale.png': png(1), 'old/a.png': png(2), 'old/b.png': png(3) })
     const root = await localFolder({ 'new.png': png(4) })
