@@ -248,4 +248,44 @@ describe('browser-assisted login', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND', details: { reason: 'no_display' } })
     expect(spawnChrome).not.toHaveBeenCalled()
   })
+
+  test('reports a Chrome that closes its pipe before answering as TIMEOUT, as before the pipe', async () => {
+    const profileDir = await mkdtemp(join(tmpdir(), 'overleaf-browser-closed-'))
+    const close = vi.fn()
+    const cdp: CdpTransport = {
+      closed: true,
+      send: async () => {
+        throw new McpError('OUTCOME_UNKNOWN', 'Chrome login connection closed.')
+      },
+      close,
+    }
+
+    await expect(
+      captureBrowserSession(
+        { baseUrl: 'https://www.overleaf.test', browserProfileDir: profileDir, timeoutMs: 60_000 },
+        {
+          findChrome: async () => '/opt/chrome',
+          browserEnvironment: async () => ({}),
+          spawnChrome: () => ({ exitCode: 1, kill: () => true }),
+          connectCdp: async () => cdp,
+        }
+      )
+    ).rejects.toMatchObject({ code: 'TIMEOUT' })
+    expect(close).toHaveBeenCalled()
+  })
+
+  test('reports a Chrome started without its pipe as TIMEOUT', async () => {
+    const profileDir = await mkdtemp(join(tmpdir(), 'overleaf-browser-nopipe-'))
+
+    await expect(
+      captureBrowserSession(
+        { baseUrl: 'https://www.overleaf.test', browserProfileDir: profileDir, timeoutMs: 60_000 },
+        {
+          findChrome: async () => '/opt/chrome',
+          browserEnvironment: async () => ({}),
+          spawnChrome: () => ({ exitCode: null, kill: () => true }),
+        }
+      )
+    ).rejects.toMatchObject({ code: 'TIMEOUT' })
+  })
 })

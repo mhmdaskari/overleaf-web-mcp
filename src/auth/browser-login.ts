@@ -54,6 +54,47 @@ export interface BrowserLoginDependencies {
   now?: () => number
 }
 
+/**
+ * Connects over the pipe and waits for Chrome's first page. A Chrome that exits or never answers
+ * here fails as before the pipe, with `TIMEOUT`: nothing was sent to Overleaf, so the sign-in can
+ * simply be started again.
+ */
+async function openLoginPage(
+  browser: BrowserProcess,
+  connectCdp: (browser: BrowserProcess) => Promise<CdpTransport>,
+  now: () => number,
+  sleep: (ms: number) => Promise<void>
+): Promise<{ cdp: CdpTransport; page: { targetId: string; type: string } }> {
+  let cdp: CdpTransport | undefined
+  try {
+    cdp = await connectCdp(browser)
+    // Chrome answers once it has started, which can take a few seconds the first time.
+    const opened = now() + 10_000
+    while (true) {
+      const targets = await cdp.send<{
+        targetInfos: Array<{ targetId: string; type: string }>
+      }>('Target.getTargets', {}, undefined, 10_000)
+      const page = targets.targetInfos.find(target => target.type === 'page')
+      if (page !== undefined) return { cdp, page }
+      if (now() >= opened || browser.exitCode !== null) {
+        throw new McpError('NOT_FOUND', 'Chrome opened without a page for login.')
+      }
+      await sleep(100)
+    }
+  } catch (error) {
+    cdp?.close()
+    // A closed or missing pipe; a command that timed out is already TIMEOUT.
+    if (!(error instanceof McpError) || (error.code !== 'OUTCOME_UNKNOWN' && error.code !== 'PROTOCOL_UNSUPPORTED')) {
+      throw error
+    }
+    throw new McpError(
+      'TIMEOUT',
+      'Chrome did not open its login connection. Verify the browser installation and profile directory permissions, and close any window left from an earlier sign-in.',
+      { cause: error }
+    )
+  }
+}
+
 async function connectOverPipe(browser: BrowserProcess): Promise<CdpTransport> {
   const [, , , input, output] = browser.stdio ?? []
   if (!(input instanceof Writable) || !(output instanceof Readable)) {
@@ -122,21 +163,9 @@ export async function captureBrowserSession(
   const browser = spawnChrome(executable, chromeLaunchArguments(options.browserProfileDir), env)
   let cdp: CdpTransport | undefined
   try {
-    cdp = await connectCdp(browser)
-    // Chrome answers once it has started, which can take a few seconds the first time.
-    const opened = now() + 10_000
-    let page: { targetId: string; type: string } | undefined
-    while (page === undefined) {
-      const targets = await cdp.send<{
-        targetInfos: Array<{ targetId: string; type: string }>
-      }>('Target.getTargets', {}, undefined, 10_000)
-      page = targets.targetInfos.find(target => target.type === 'page')
-      if (page !== undefined) break
-      if (now() >= opened || browser.exitCode !== null) {
-        throw new McpError('NOT_FOUND', 'Chrome opened without a page for login.')
-      }
-      await sleep(100)
-    }
+    const opened = await openLoginPage(browser, connectCdp, now, sleep)
+    cdp = opened.cdp
+    const page = opened.page
     const attached = await cdp.send<{ sessionId: string }>('Target.attachToTarget', {
       targetId: page.targetId,
       flatten: true,

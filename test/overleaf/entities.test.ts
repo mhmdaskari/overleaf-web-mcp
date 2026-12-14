@@ -7,6 +7,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { McpError } from '../../src/core/errors.js'
 import { FifoQueue } from '../../src/core/queue.js'
 import { EntitiesApi } from '../../src/overleaf/entities.js'
+import { ProjectConnectionCache } from '../../src/protocol/connection-cache.js'
 import type { ProjectEntity } from '../../src/overleaf/tree.js'
 
 const tree: ProjectEntity[] = [
@@ -89,6 +90,35 @@ describe('entity API', () => {
 
     await api.manageEntity('project', { action: 'delete', path: 'chapters/old.tex', confirmPath: 'chapters/old.tex' })
     expect(connections.invalidate).toHaveBeenCalledOnce()
+  })
+
+  test('a run of kept-socket deletes joins the project once through the real connection cache', async () => {
+    const { http } = harness()
+    let joins = 0
+    const connections = new ProjectConnectionCache({
+      capacity: 2,
+      idleTtlMs: 60_000,
+      factory: async () => {
+        joins += 1
+        return {
+          queue: new FifoQueue(),
+          getTree: () => tree,
+          rootFolderId: 'root',
+          trackChangesActive: false,
+          close: () => undefined,
+        }
+      },
+    })
+    const api = new EntitiesApi(http, connections)
+    const remove = { action: 'delete' as const, path: 'chapters/old.tex', confirmPath: 'chapters/old.tex' }
+
+    for (let step = 0; step < 3; step += 1) await api.manageEntity('project', remove, { keepConnection: true })
+    expect(joins).toBe(1)
+
+    for (let step = 0; step < 3; step += 1) await api.manageEntity('project', remove)
+    // The first plain delete reuses the kept socket; each one drops it, so the next rejoins.
+    expect(joins).toBe(3)
+    await connections.invalidate('project')
   })
 
   test('requires exact confirmPath before deleting', async () => {
