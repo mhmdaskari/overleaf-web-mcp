@@ -81,8 +81,8 @@ try {
   `otUpdateApplied`, so the write is treated as unconfirmed and observed on a fresh connection,
   never resent. Known messages map to a `details.reason`; none is quoted.
 - At most two project sockets are cached by default. Active sockets are never evicted, and idle
-  sockets disconnect after 90 seconds. A socket Overleaf or a protocol error closed is dropped when
-  the next call takes it, and that call opens a fresh one. A call on a closed socket sends nothing
+  sockets disconnect after 90 seconds. A socket Overleaf or a protocol error closed, or one that let
+  a read time out, is dropped when the next call takes it, and that call opens a fresh one. A call on a closed socket sends nothing
   and fails with a retryable `REMOTE_ERROR`; a read whose socket closes before the reply does too.
   Freeing a slot wakes every call waiting for one, a recovery waiting to drop a socket included,
   and each checks again whether it can proceed.

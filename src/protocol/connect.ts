@@ -165,7 +165,7 @@ export async function openProjectConnection(options: OpenProjectConnectionOption
   const join = await new Promise<JoinProjectData>((resolve, reject) => {
     const timer = setTimeout(() => {
       peer.close()
-      reject(new McpError('TIMEOUT', 'Timed out waiting for joinProjectResponse.'))
+      reject(new McpError('TIMEOUT', 'Timed out waiting for joinProjectResponse.', { retryable: true }))
     }, timeoutMs)
     // Every failure closes the socket, so a join that went wrong never leaves it open.
     const finish = (callback: () => void, failed = true): void => {

@@ -34,6 +34,12 @@ such change is listed.
   with it but the label list could not be read afterwards (#94), as its result already allowed. It
   used to fail with `OUTCOME_UNKNOWN` (exit 5) although the label had been created and its id was
   known.
+- A collaboration-socket read that times out (joining or leaving a document, or joining the
+  project) is reported as `TIMEOUT` with `retryable: true` (#91), as `docs/safety.md` and the SDK
+  page say every `TIMEOUT` is. It used to carry `retryable: false`. Exit codes are unchanged.
+- A project socket that let a read time out is no longer reused (#96). It stayed cached, so after a
+  network change every document, comment, and tracked-change call within the idle window waited the
+  full request timeout and failed; the next call now opens a fresh socket.
 
 ## [1.5.0] - 2026-12-06
 
