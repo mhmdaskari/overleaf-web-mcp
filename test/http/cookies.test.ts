@@ -11,6 +11,7 @@ import {
   parseNetscapeCookies,
   writeCookieJar,
 } from '../../src/http/cookies.js'
+import { OverleafHttpClient } from '../../src/http/client.js'
 
 describe('Netscape cookie jars', () => {
   test('turns a missing default jar into actionable login guidance', async () => {
@@ -85,6 +86,58 @@ describe('Netscape cookie jars', () => {
 
     expect(await readFile(path, 'utf8')).toBe(newer)
     expect(store.jar).toBe(liveJar)
+  })
+
+  test('keeps the newer session when the anonymous cookie arrives through the HTTP client', async () => {
+    // The wiring a runtime uses: the client and the store share one jar.
+    const directory = await mkdtemp(join(tmpdir(), 'overleaf-cookie-client-'))
+    const path = join(directory, 'cookies.txt')
+    const line = (value: string) => `.overleaf.test\tTRUE\t/\tTRUE\t2147483647\toverleaf.sid\t${value}\n`
+    await writeFile(path, `# Netscape HTTP Cookie File\n${line('old')}`, { mode: 0o600 })
+    const store = await CookieStore.load(path)
+    const http = new OverleafHttpClient({
+      baseUrl: 'https://overleaf.test',
+      jar: store.jar,
+      persistSetCookies: async (url, values) => await store.mergeSetCookies(url, values),
+      fetcher: async () =>
+        await Promise.resolve(
+          new Response('{}', {
+            headers: {
+              'content-type': 'application/json',
+              'set-cookie': 'overleaf.sid=anonymous; Domain=overleaf.test; Path=/; Secure',
+            },
+          })
+        ),
+    })
+
+    const newer = `# Netscape HTTP Cookie File\n${line('signed-in-elsewhere')}`
+    await writeFile(path, newer, { mode: 0o600 })
+    await http.getJson('/user/projects')
+
+    expect(await readFile(path, 'utf8')).toBe(newer)
+  })
+
+  test('never leaves the live jar empty while it adopts the file', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'overleaf-cookie-never-empty-'))
+    const path = join(directory, 'cookies.txt')
+    const line = (name: string, value: string) =>
+      `.overleaf.test\tTRUE\t/\tTRUE\t2147483647\t${name}\t${value}\n`
+    await writeFile(path, `# Netscape HTTP Cookie File\n${line('overleaf.sid', 'same')}${line('GCLB', 'a')}`, {
+      mode: 0o600,
+    })
+    const store = await CookieStore.load(path)
+    const seen: string[] = []
+    const original = store.jar.setCookie.bind(store.jar)
+    vi.spyOn(store.jar, 'setCookie').mockImplementation(async (...args: Parameters<typeof original>) => {
+      seen.push(await store.jar.getCookieString('https://overleaf.test/project'))
+      return await original(...args)
+    })
+
+    await store.mergeSetCookies('https://overleaf.test/project', ['GCLB=b; Path=/; Secure'])
+
+    expect(seen.length).toBeGreaterThan(1)
+    expect(seen.every(header => header.includes('overleaf.sid=same'))).toBe(true)
+    expect(await store.jar.getCookieString('https://overleaf.test/project')).toContain('GCLB=b')
   })
 
   test('saves nothing, and does not fail, once the session file has been removed', async () => {

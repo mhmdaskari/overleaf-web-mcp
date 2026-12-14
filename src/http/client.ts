@@ -14,6 +14,7 @@ export interface HttpClientOptions {
   fetcher?: Fetcher
   defaultTimeoutMs?: number
   csrfToken?: () => string | undefined
+  /** Applies a response's cookies to `jar` and saves them; without it the client applies them itself. */
   persistSetCookies?: (url: string, values: string[]) => Promise<void>
   /** Attempts of a GET or HEAD after a network failure or HTTP 5xx, 1 to 3; 1, the default, never retries. */
   readAttempts?: number
@@ -255,8 +256,9 @@ export class OverleafHttpClient {
     }
 
     const setCookies = responseSetCookies(response.headers)
-    for (const value of setCookies) await this.jar.setCookie(value, url)
-    await this.#persistSetCookies?.(url, setCookies)
+    // With a store, it alone applies the cookies, so it can compare them with what it held before.
+    if (this.#persistSetCookies === undefined) for (const value of setCookies) await this.jar.setCookie(value, url)
+    else await this.#persistSetCookies(url, setCookies)
 
     try {
       this.#check(response, method, path, base, target, mutating)
