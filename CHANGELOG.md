@@ -14,6 +14,12 @@ such change is listed.
 
 ### Fixed
 
+- `download_project_zip` and `download_compile_output` write through a symbolic link at the file it
+  leads to, the path `OVERLEAF_LOCAL_WRITE_ROOTS` was checked against (#84). With `overwrite: true`
+  they used to replace the link itself with a regular file, in the link's own folder, which could
+  lie outside every write root; the temporary file was created there too. A link at `localPath`,
+  even a dangling one, now counts as existing without `overwrite`, as for `download_file`.
+
 - `OVERLEAF_BASE_URL` keeps only its origin (#97). A path, query, or user name in it used to reach
   the collaboration socket's handshake and `Origin` header, so every document tool failed with
   "handshake returned HTTP 404" while project listing worked, and project URLs carried the path
