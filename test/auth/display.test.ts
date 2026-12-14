@@ -74,6 +74,13 @@ describe('chromeEnvironment', () => {
     expect(env.DISPLAY).toBe(':0')
   })
 
+  test('treats an empty display or runtime directory as unset and recovers it', async () => {
+    const opts = options({ env: { ...STRIPPED, DISPLAY: '', XDG_RUNTIME_DIR: ' ' } })
+    const env = await chromeEnvironment(opts)
+    expect(env).toMatchObject({ DISPLAY: ':0', WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000' })
+    expect(opts.readSessionEnvironment).toHaveBeenCalled()
+  })
+
   test('skips values the session manager prints quoted', async () => {
     const env = await chromeEnvironment(
       options({ readSessionEnvironment: async () => "DISPLAY=:0\nXAUTHORITY=$'/run/user/1000/odd\\nname'\n" })

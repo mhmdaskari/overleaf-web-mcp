@@ -23,6 +23,13 @@ such change is listed.
   after 1 ms, timing out every call and printing a plain-text warning on stderr, or to fail every
   call with `REMOTE_ERROR`.
 - `ws` is at least 8.23.1, past GHSA-37g9-w4hg-h9qr (#87).
+- `sign_in`'s check of the saved session retries a read that failed with HTTP 5xx or a network
+  error, as every other read does (#98). A single 502 used to fail `sign_in` with `REMOTE_ERROR`
+  and `retryable: false`; a persistent one now ends with `TRANSIENT_FAILURE`.
+- On Linux, an empty `DISPLAY`, `WAYLAND_DISPLAY`, or `XDG_RUNTIME_DIR` counts as unset when
+  finding a display for the sign-in window (#95), as it does for every `OVERLEAF_` variable. It
+  used to fail with `NOT_FOUND` (`details.reason: "no_display"`), or start Chrome with the empty
+  value, even when the desktop session provided one.
 
 ## [1.5.0] - 2026-12-06
 

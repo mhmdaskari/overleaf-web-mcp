@@ -2,7 +2,7 @@ import { delimiter, isAbsolute } from 'node:path'
 
 import { McpError } from './core/errors.js'
 import { MAX_READ_ATTEMPTS } from './core/retry.js'
-import { resolveAuthPaths } from './auth/paths.js'
+import { present, resolveAuthPaths } from './auth/paths.js'
 import { EFFECTS, type Effect } from './contracts/effects.js'
 import { TOOLSETS, type Toolset } from './contracts/toolsets.js'
 import { resolveProxyUrl } from './http/proxy.js'
@@ -45,8 +45,7 @@ export interface AppConfig {
 
 /** The variable's value, or `undefined` when it is unset, empty, or only whitespace. */
 function text(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const raw = env[name]
-  return raw === undefined || raw.trim() === '' ? undefined : raw
+  return present(env[name])
 }
 
 /** The longest delay Node's timers accept; a longer one fires after 1 ms. */

@@ -2,11 +2,12 @@ import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import { probeSavedSession } from '../../src/auth/probe.js'
 import { readConfig } from '../../src/config.js'
 import { OverleafRuntime } from '../../src/runtime.js'
+import { BOOTSTRAP_PAGE } from '../helpers/runtime.js'
 
 async function expiredSession() {
   const directory = await mkdtemp(join(tmpdir(), 'overleaf-probe-'))
@@ -51,6 +52,22 @@ describe('probeSavedSession', () => {
       code: 'AUTH_EXPIRED',
     })
     expect(await readFile(cookieJarFile, 'utf8')).toContain('overleaf.sid\tanonymous')
+  })
+
+  test('retries a read that Overleaf answered with a 5xx', async () => {
+    const { config } = await expiredSession()
+    const answers = [new Response('', { status: 502 }), new Response(BOOTSTRAP_PAGE)]
+    const fetcher = vi.fn(async () => await Promise.resolve(answers.shift()!))
+    await expect(probeSavedSession(config, { fetcher, sleep: async () => {} })).resolves.toBeUndefined()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  test('ends a persistent 5xx with TRANSIENT_FAILURE', async () => {
+    const { config } = await expiredSession()
+    const fetcher = async () => await Promise.resolve(new Response('', { status: 502 }))
+    await expect(probeSavedSession(config, { fetcher, sleep: async () => {} })).rejects.toMatchObject({
+      code: 'TRANSIENT_FAILURE',
+    })
   })
 
   test('reports a missing session file as AUTH_EXPIRED', async () => {

@@ -13,7 +13,7 @@ export interface AuthPaths {
 }
 
 /** An empty or blank variable counts as unset, as the XDG Base Directory specification asks. */
-function present(value: string | undefined): string | undefined {
+export function present(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === '' ? undefined : value
 }
 

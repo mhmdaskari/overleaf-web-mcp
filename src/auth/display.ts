@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 
 import { McpError } from '../core/errors.js'
+import { present } from './paths.js'
 
 /**
  * What Chrome needs from the desktop session to open a window on Linux. MCP clients start
@@ -48,7 +49,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 function hasDisplay(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.DISPLAY ?? env.WAYLAND_DISPLAY)
+  return (present(env.DISPLAY) ?? present(env.WAYLAND_DISPLAY)) !== undefined
 }
 
 function noDisplay(): McpError {
@@ -72,7 +73,7 @@ export async function chromeEnvironment(options: ChromeEnvironmentOptions = {}):
 
   const uid = options.uid ?? process.getuid?.()
   const directoryExists = options.directoryExists ?? isDirectory
-  const runtimeDir = env.XDG_RUNTIME_DIR ?? (uid === undefined ? undefined : `/run/user/${uid}`)
+  const runtimeDir = present(env.XDG_RUNTIME_DIR) ?? (uid === undefined ? undefined : `/run/user/${uid}`)
   if (runtimeDir === undefined || !(await directoryExists(runtimeDir))) throw noDisplay()
 
   let listing: string
@@ -93,7 +94,7 @@ export async function chromeEnvironment(options: ChromeEnvironmentOptions = {}):
     const value = line.slice(separator + 1)
     // systemd prints a value holding special characters as $'…'; such a value is not trusted.
     if (value === '' || value.startsWith("$'")) continue
-    if ((SESSION_DISPLAY_VARIABLES as readonly string[]).includes(name) && env[name] === undefined) {
+    if ((SESSION_DISPLAY_VARIABLES as readonly string[]).includes(name) && present(env[name]) === undefined) {
       recovered[name] = value
     }
   }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Cookie, CookieJar } from 'tough-cookie'
 
 import { McpError } from '../core/errors.js'
+import { defaultSleep } from '../core/retry.js'
 import { CdpClient } from './cdp.js'
 import { chromeLaunchArguments, findChromeExecutable, readDevToolsEndpoint } from './chrome.js'
 import { chromeEnvironment } from './display.js'
@@ -94,7 +95,7 @@ export async function captureBrowserSession(
   const browserEnvironment = dependencies.browserEnvironment ?? (async () => await chromeEnvironment())
   const readEndpoint = dependencies.readEndpoint ?? readDevToolsEndpoint
   const connectCdp = dependencies.connectCdp ?? (async (url: string) => await CdpClient.connect(url))
-  const sleep = dependencies.sleep ?? (async (ms: number) => await new Promise(resolve => setTimeout(resolve, ms)))
+  const sleep = dependencies.sleep ?? defaultSleep
   const now = dependencies.now ?? Date.now
   const baseUrl = new URL(options.baseUrl)
   const stopIfAborted = (): void => {
