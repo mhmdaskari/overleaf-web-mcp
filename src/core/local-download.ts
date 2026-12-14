@@ -131,6 +131,14 @@ export async function prepareLocalDownload(localPath: string, overwrite: boolean
   const handle = await open(temporary, 'wx').catch((error: unknown) => {
     throw localWriteFailure(error, localPath)
   })
+  // A replaced file keeps its permission bits, set before any byte is written.
+  if (existing?.isFile() === true) {
+    await handle.chmod(existing.mode & 0o7777).catch(async (error: unknown) => {
+      await handle.close().catch(() => undefined)
+      await unlink(temporary).catch(() => undefined)
+      throw localWriteFailure(error, localPath)
+    })
+  }
   let discarded = false
   return {
     path,

@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -506,6 +506,25 @@ describe('download_project_zip', () => {
     })
     expect(http.getStream).toHaveBeenCalledWith('/Project/p/download/zip', { timeoutMs: 5_000 })
     expect(new Uint8Array(await readFile(path))).toEqual(zip)
+  })
+
+  test.skipIf(process.platform === 'win32')('keeps the permission bits of a file it replaces', async () => {
+    const { api, http } = harness()
+    const dir = await folder()
+    const path = join(dir, 'backup.zip')
+    await writeFile(path, 'previous', { mode: 0o600 })
+    await chmod(path, 0o600)
+    let partMode: number | undefined
+    http.getStream.mockImplementationOnce(async () => {
+      const part = (await readdir(dir)).find(name => name.endsWith('.part'))!
+      partMode = (await stat(join(dir, part))).mode & 0o777
+      return { body: streamOf([zip]) }
+    })
+
+    await api.downloadProjectZip('p', path, { overwrite: true })
+
+    expect(partMode).toBe(0o600)
+    expect((await stat(path)).mode & 0o777).toBe(0o600)
   })
 
   test('checks the local destination before any request', async () => {
