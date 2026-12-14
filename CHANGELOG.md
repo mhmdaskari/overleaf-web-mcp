@@ -10,7 +10,16 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [1.5.1] - Unreleased
+## [1.5.1] - 2026-12-14
+
+Robustness and safety fixes from a code audit. Sign-in no longer opens an unauthenticated DevTools
+port; `batch_upload` and `delete_entities` join a project about twice per call instead of once per
+file; sync re-checks a remote-only document's revision before deleting it, and sync and bulk deletes
+stop at `RATE_LIMITED`; downloads keep permission bits and refuse to follow a symlink unless asked
+to overwrite; and the published package drops its source maps and README images. One documented
+outcome is corrected: a write whose socket closes after the acknowledgement, and which did not
+apply, now ends as `REMOTE_ERROR` with `details.outcome: not_applied` instead of `TIMEOUT`. No
+tool, parameter, error code, or stable export was added or removed.
 
 ### Fixed
 
