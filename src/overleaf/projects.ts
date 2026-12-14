@@ -4,7 +4,7 @@ import { basename, posix } from 'node:path'
 import { z } from 'zod'
 
 import { asMcpError, McpError } from '../core/errors.js'
-import { prepareLocalDownload, writeDownload } from '../core/local-download.js'
+import { localFileFailure, prepareLocalDownload, writeDownload } from '../core/local-download.js'
 import { AccessPolicy, isPathSafeId } from '../core/policy.js'
 import { ERROR_CODE_PATTERN } from '../http/client.js'
 import type { EntityType, ProjectEntity, ProjectTree } from './tree.js'
@@ -256,9 +256,7 @@ export class ProjectsApi {
     this.#policy.assertEffect('project-lifecycle', 'overleaf-read')
     const readPath = await this.#policy.resolveLocalRead(localZipPath)
     const bytes = await readFile(readPath).catch((error: unknown) => {
-      throw new McpError('NOT_FOUND', `Local file could not be read: ${localZipPath}`, {
-        cause: error,
-      })
+      throw localFileFailure(error, 'read', localZipPath)
     })
     const form = new FormData()
     form.append('qqfile', new Blob([bytes], { type: 'application/zip' }), fileName)

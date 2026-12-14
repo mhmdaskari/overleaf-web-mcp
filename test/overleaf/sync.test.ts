@@ -1310,6 +1310,12 @@ describe('batch_upload', () => {
     for (const [files, code] of cases) {
       await expect(api.batchUpload(PROJECT, files)).rejects.toMatchObject({ code })
     }
+    // A missing local file names the caller's path and its errno, never the resolved one.
+    const missing = await api
+      .batchUpload(PROJECT, [{ localPath: join(root, 'missing.png'), destinationPath: 'b.png' }])
+      .catch((error: unknown) => error as McpError)
+    expect(missing).toMatchObject({ code: 'NOT_FOUND', details: { errno: 'ENOENT' } })
+    expect(missing.message).not.toContain('ENOENT:')
     expect(project.mutations).toEqual([])
     expect(project.treeReads).toBe(0)
   })

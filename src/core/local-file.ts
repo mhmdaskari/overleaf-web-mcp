@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 
 import { McpError } from './errors.js'
+import { localFileFailure } from './local-download.js'
 import { AccessPolicy } from './policy.js'
 
 export interface TextContentSource {
@@ -59,9 +60,7 @@ export async function resolveTextContent(
   try {
     bytes = await readFile(readPath)
   } catch (error) {
-    throw new McpError('NOT_FOUND', `Local file could not be read: ${localPath}`, {
-      cause: error,
-    })
+    throw localFileFailure(error, 'read', localPath)
   }
   return decodeUtf8(bytes, localPath)
 }
