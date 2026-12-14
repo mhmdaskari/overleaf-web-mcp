@@ -619,7 +619,7 @@ export class SyncApi {
       } catch (error) {
         const failure = asMcpError(error)
         result.failed.push({ path: entity.path, errorCode: failure.code, message: failure.message })
-        if (options.stopOnError === true) halted = true
+        if (options.stopOnError === true || failure.code === 'RATE_LIMITED') halted = true
       }
       await options.onProgress?.(index + 1, targets.length, `Deleted ${index + 1} of ${targets.length}`)
     }
@@ -1225,7 +1225,8 @@ export class SyncApi {
     let attempts = 0
     const record = (failure: SyncFailure): void => {
       failed.push(failure)
-      if (stopOnError) halted = true
+      // A refused step would be refused again, as batch_upload knows.
+      if (stopOnError || failure.errorCode === 'RATE_LIMITED') halted = true
     }
     const total = plan.uploads.length + (mode === 'mirror' ? plan.deletes.length : 0)
     let done = 0

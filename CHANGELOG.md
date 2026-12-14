@@ -40,6 +40,10 @@ such change is listed.
 - A project socket that let a read time out is no longer reused (#96). It stayed cached, so after a
   network change every document, comment, and tracked-change call within the idle window waited the
   full request timeout and failed; the next call now opens a fresh socket.
+- `sync_directory` and `delete_entities` stop at the first `RATE_LIMITED`, with or without
+  `stopOnError` (#88), as `docs/safety.md` said `sync_directory` did and as `batch_upload` already
+  did. They used to keep sending; every later step was refused too and listed in `failed`. What was
+  not attempted is now in `remaining`. Both tool descriptions say so.
 
 ## [1.5.0] - 2026-12-06
 
