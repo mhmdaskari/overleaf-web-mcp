@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -526,6 +526,36 @@ describe('download_project_zip', () => {
     expect(partMode).toBe(0o600)
     expect((await stat(path)).mode & 0o777).toBe(0o600)
   })
+
+  test.skipIf(process.platform === 'win32')(
+    'writes through a link at its target inside the write roots, never beside the link',
+    async () => {
+      const allowed = await folder()
+      const outside = await folder()
+      await writeFile(join(allowed, 'out.zip'), 'previous')
+      await symlink(join(allowed, 'out.zip'), join(outside, 'link.zip'))
+      await symlink(join(outside, 'elsewhere.zip'), join(outside, 'away.zip'))
+      const policy = await AccessPolicy.create({ localWriteRoots: [allowed] })
+      const { api, http } = harness({ policy })
+
+      // Without overwrite a link counts as existing, as for download_file.
+      await expect(api.downloadProjectZip('p', join(outside, 'link.zip'))).rejects.toMatchObject({
+        code: 'CONFIRMATION_MISMATCH',
+      })
+
+      http.getStream.mockResolvedValueOnce({ body: streamOf([zip]) })
+      await api.downloadProjectZip('p', join(outside, 'link.zip'), { overwrite: true })
+
+      expect(new Uint8Array(await readFile(join(allowed, 'out.zip')))).toEqual(zip)
+      expect((await lstat(join(outside, 'link.zip'))).isSymbolicLink()).toBe(true)
+      expect((await readdir(outside)).sort()).toEqual(['away.zip', 'link.zip'])
+
+      // A link leading outside the roots is still refused.
+      await expect(
+        api.downloadProjectZip('p', join(outside, 'away.zip'), { overwrite: true })
+      ).rejects.toMatchObject({ code: 'PATH_OUTSIDE_ROOT' })
+    }
+  )
 
   test('checks the local destination before any request', async () => {
     const { api, http } = harness()

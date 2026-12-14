@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
-import { copyFile, link, open, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
+import { copyFile, link, lstat, open, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
 import { McpError } from './errors.js'
+import { realOrNearest } from './policy.js'
 
 /**
  * A local file a download may create or replace, checked, and with its temporary file already
@@ -114,7 +115,15 @@ export async function replaceFileAtomically(path: string, bytes: Uint8Array, mod
  * checked again when the file is put in place, so a file that appears meanwhile is not replaced.
  */
 export async function prepareLocalDownload(localPath: string, overwrite: boolean): Promise<LocalDownloadTarget> {
-  const path = resolve(localPath)
+  const given = resolve(localPath)
+  const entry = await lstat(given).catch((error: unknown) => {
+    if (errnoCode(error) === 'ENOENT') return undefined
+    throw localWriteFailure(error, localPath)
+  })
+  // A link counts as existing, even a dangling one, and is written at the file it leads to, which
+  // is where the policy judged the write; replacing the link itself would write beside it instead.
+  if (entry?.isSymbolicLink() === true && !overwrite) throw existsMismatch(localPath)
+  const path = entry?.isSymbolicLink() === true ? await realOrNearest(given) : given
   const folder = await stat(dirname(path)).catch(() => undefined)
   if (folder === undefined || !folder.isDirectory()) {
     throw new McpError('NOT_FOUND', `The folder for ${localPath} does not exist.`)

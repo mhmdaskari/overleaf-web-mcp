@@ -72,7 +72,7 @@ function splitLast(path: string): { parent: string; name: string } | undefined {
  * text first, since `link/..` is the link's parent folder, not the folder holding the link, and a
  * dangling link is followed to where it would create a file.
  */
-async function realOrNearest(path: string, links = 0): Promise<string> {
+export async function realOrNearest(path: string, links = 0): Promise<string> {
   // Joined as text, not with join() or resolve(), which would collapse `..` before links are followed.
   const absolute = isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`
   try {
