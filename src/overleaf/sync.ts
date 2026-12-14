@@ -617,7 +617,8 @@ export class SyncApi {
         continue
       }
       try {
-        // Every path was resolved from one fresh tree, so the socket is kept until the end.
+        // The kept socket's tree follows Overleaf's create, rename, move and remove events, so each
+        // delete still resolves its path against the project as it is.
         await this.#deps.manageEntity(
           projectId,
           { action: 'delete', path: entity.path, confirmPath: entity.path },
@@ -864,7 +865,8 @@ export class SyncApi {
         localPath,
         parentPath(destinationPath),
         posix.basename(destinationPath),
-        // The tree is read afresh once every upload was sent, so the socket is kept until then.
+        // The kept socket's tree follows Overleaf's create, rename, move and remove events, and the
+        // tree is read afresh once every upload was sent.
         onConflict === 'skip'
           ? { ifExists: 'skip', keepConnection: true }
           : {
