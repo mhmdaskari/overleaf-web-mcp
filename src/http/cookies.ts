@@ -231,13 +231,19 @@ export class CookieStore {
       for (const value of setCookies) {
         await latest.setCookie(withArrivalDeadline(value, arrivedAt), url)
       }
-      await this.jar.removeAllCookies()
+      // Set before removing, so a request sent meanwhile never finds the jar empty.
+      const kept = cookieValues(latest)
       for (const cookie of latest.serializeSync()?.cookies ?? []) {
         const parsed = Cookie.fromJSON(cookie)
         if (parsed) {
           const protocol = parsed.secure ? 'https:' : 'http:'
           await this.jar.setCookie(parsed, `${protocol}//${parsed.domain}${parsed.path ?? '/'}`)
         }
+      }
+      for (const key of cookieValues(this.jar).keys()) {
+        if (kept.has(key)) continue
+        const [domain = '', path = '', name = ''] = key.split('\t')
+        await this.jar.store.removeCookie(domain, path, name)
       }
       const temporary = join(dirname(this.path), `.${basename(this.path)}.${process.pid}.${Date.now()}.tmp`)
       await writeFile(temporary, serializeJar(this.jar), { mode: 0o600 })

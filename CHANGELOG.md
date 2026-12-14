@@ -14,6 +14,13 @@ such change is listed.
 
 ### Fixed
 
+- A process whose session expired no longer overwrites a newer session that `login` or `sign_in`
+  saved meanwhile (#83). The 1.3.0 fix (#64) compared the jar before and after the response, but
+  the HTTP client had already applied the cookies to that jar, so the comparison never saw a change
+  and the guard never fired. Saving a refreshed session also no longer empties the live jar while it
+  reloads the file, so a request sent at that moment cannot go out without cookies and fail with
+  `AUTH_EXPIRED`.
+
 - `download_project_zip` and `download_compile_output` write through a symbolic link at the file it
   leads to, the path `OVERLEAF_LOCAL_WRITE_ROOTS` was checked against (#84). With `overwrite: true`
   they used to replace the link itself with a regular file, in the link's own folder, which could
