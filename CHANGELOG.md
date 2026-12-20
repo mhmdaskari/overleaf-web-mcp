@@ -50,6 +50,7 @@ such change is listed.
 - **Node.js 22 or newer.** Node.js 20 reached its end of life on 2026-04-30. `engines` in
   `package.json` and the Claude Desktop extension's `manifest.json` now require 22, CI tests Node
   22 and 24, and the docs, the Agent Skills, and the plugins say so.
+  ([#108](https://github.com/mhmdaskari/overleaf-web-mcp/issues/108))
 
 ### Documentation
 
