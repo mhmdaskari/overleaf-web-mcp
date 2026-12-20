@@ -10,7 +10,14 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-20
+
+A major release that makes failed writes report what is known about them, and requires Node.js
+22. A write that timed out or met a network failure is no longer marked `retryable`, since it may
+have applied. Replies, comment threads, comment status changes on ShareJS documents, labels, and
+batch uploads that met a network failure or HTTP 5xx are read back before they report, as after a
+timeout, instead of failing with `REMOTE_ERROR`. No tool, parameter, result key, command, or flag
+was added or removed; the Agent Skills and plugins now pin `overleaf-web-mcp@2.0`.
 
 ### Changed
 
