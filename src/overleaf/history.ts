@@ -373,7 +373,7 @@ export class HistoryApi {
       if (matches.length !== 1) {
         throw new McpError(
           'OUTCOME_UNKNOWN',
-          'The label request was not answered and no single new label could be confirmed. Do not retry; list the history first.',
+          'The label request got no clear answer from Overleaf and no single new label could be confirmed. Do not retry; list the history first.',
           { details: { version, outcome: 'unknown' } }
         )
       }

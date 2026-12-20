@@ -460,7 +460,7 @@ export class CommentsApi {
       }
       throw new McpError(
         'OUTCOME_UNKNOWN',
-        'The reply request timed out and no uniquely matching message could be confirmed. Do not retry blindly.',
+        'The reply got no clear answer from Overleaf and no uniquely matching message could be confirmed. Do not retry blindly.',
         { details: { threadId } }
       )
     }
