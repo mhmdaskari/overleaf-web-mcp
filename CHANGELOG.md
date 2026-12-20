@@ -10,7 +10,46 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
-## [1.5.2] - Unreleased
+## [2.0.0] - Unreleased
+
+### Changed
+
+- **A write that timed out or met a network failure is no longer `retryable`.** The HTTP client
+  marked every request timeout and network failure `retryable: true`, including on `POST`, `PUT`,
+  and `DELETE`, although such a write may have applied. A `TIMEOUT`, or a `REMOTE_ERROR` with
+  `details.kind: "network"`, from a request that changes something now has `retryable: false`;
+  from a read (a `GET`, or a `POST` that only reads) it stays `true`. The codes, `details`, and the
+  command line's exit codes are unchanged: a write `TIMEOUT` still exits 4 with
+  `details.outcome: "not_applied"` and 5 otherwise. `docs/safety.md`, `docs/sdk.md`, and
+  `docs/cli.md` no longer say a write `TIMEOUT` is retryable.
+  ([#105](https://github.com/mhmdaskari/overleaf-web-mcp/issues/105))
+- **REST writes that met a network failure or HTTP 5xx are read back before they report.** Overleaf
+  can act on a request and lose the answer, or answer 5xx after it acted. These failures used to
+  reach the caller as `REMOTE_ERROR` without a check of whether the write landed; they are now
+  observed the way a timeout is, never resent, and HTTP 3xx and 4xx keep their codes with nothing
+  read back:
+  - `reply_to_comment`: a reply found in the thread returns with `recoveredAfterTimeout: true`;
+    otherwise `OUTCOME_UNKNOWN` instead of `REMOTE_ERROR`.
+  - `add_comment`: a thread found after its creation failed this way is attached as usual;
+    otherwise `OUTCOME_UNKNOWN` (`details.threadId`) with nothing attached, instead of
+    `REMOTE_ERROR`.
+  - `set_comment_status` on a ShareJS document: a status seen live returns with
+    `recoveredAfterTimeout: true`; one never seen through the recovery window is `REMOTE_ERROR`
+    with `details.outcome: "not_applied"` and `retryable: false`; one that cannot be observed is
+    `OUTCOME_UNKNOWN`.
+  - `manage_history` `create_label`: a single new matching label returns with
+    `recoveredAfterTimeout: true`; otherwise `OUTCOME_UNKNOWN` with `details.outcome: "unknown"`
+    instead of `REMOTE_ERROR`.
+  - `batch_upload`: an entry is classified from the tree read back, as a timed-out upload is. One
+    whose bytes are at the path moves to `completed` with `recoveredAfterTimeout: true`; one whose
+    path is unchanged stays failed as `REMOTE_ERROR`; any other is `OUTCOME_UNKNOWN`.
+
+  On the command line, a call that used to exit 1 with `REMOTE_ERROR` now exits 0 when the write
+  is seen to have applied, 5 with `OUTCOME_UNKNOWN`, and 4 with `details.outcome: "not_applied"`.
+  ([#104](https://github.com/mhmdaskari/overleaf-web-mcp/issues/104))
+- **Node.js 22 or newer.** Node.js 20 reached its end of life on 2026-04-30. `engines` in
+  `package.json` and the Claude Desktop extension's `manifest.json` now require 22, CI tests Node
+  22 and 24, and the docs, the Agent Skills, and the plugins say so.
 
 ### Documentation
 

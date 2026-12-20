@@ -10,7 +10,7 @@ duplicate any of it here.
 ## What this is
 
 An unofficial MCP server, command line, and TypeScript library for Overleaf. Strict TypeScript,
-ESM, Node 20 or newer. It talks to
+ESM, Node 22 or newer. It talks to
 Overleaf's private browser-facing REST endpoints and its Socket.IO 0.9 / OT collaboration protocol
 through a saved web session. Source is under `src/`, tests under `test/` (vitest), and the
 documentation site under `docs/` (MkDocs Material, deployed to GitHub Pages from `main`).
@@ -38,7 +38,7 @@ npx tsx scripts/check-pack.ts  # after a build: checks the published file list, 
 npx tsx scripts/build-mcpb.ts  # after a build: the Claude Desktop extension, in build/
 ```
 
-CI runs all of these on Ubuntu with Node 20 and 24, and the type-check, tests, and build on
+CI runs all of these on Ubuntu with Node 22 and 24, and the type-check, tests, and build on
 Windows and macOS with Node 24, for every push and pull request. For the docs site,
 `pip install mkdocs-material` then `mkdocs serve` from the repository root.
 

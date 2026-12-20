@@ -12,7 +12,7 @@ description: >
   (use overleaf-reviewer-comments).
 license: MIT
 compatibility: >
-  Requires Node.js 20 or newer with npx, network access to the Overleaf server,
+  Requires Node.js 22 or newer with npx, network access to the Overleaf server,
   and an Overleaf session saved on this machine by the login command of the
   overleaf-web-mcp package.
 ---
@@ -33,7 +33,7 @@ bare.
 
 ## Before you start
 
-- Node.js 20 or newer. Every command runs the published command line through npx, pinned to the
+- Node.js 22 or newer. Every command runs the published command line through npx, pinned to the
   1.5 releases, for example `npx --yes overleaf-web-mcp@1.5 projects list`.
 - A saved Overleaf session. If there is none, or a command fails with `AUTH_EXPIRED`, ask the user
   to run `npx --yes overleaf-web-mcp@1.5 login`, which opens a browser window for them to sign in,

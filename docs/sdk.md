@@ -11,7 +11,7 @@ npm install overleaf-web-mcp
 npx overleaf-web-mcp login
 ```
 
-The package is ESM only and needs Node.js 20 or newer. The client uses the session `login` saves
+The package is ESM only and needs Node.js 22 or newer. The client uses the session `login` saves
 and reads the same environment variables as the server; see [configuration](configuration.md).
 
 ## A minimal program
@@ -101,8 +101,8 @@ client and the command line report `INVALID_ARGUMENT` with `details.issues`, or
 The client never retries a write or a call. Below it, a read is sent again at most twice after a
 network failure or HTTP 5xx, and a project join after a passing refusal, before failing with
 `TRANSIENT_FAILURE` (see [retries and pacing](configuration.md#retries-and-pacing)).
-`retryable: true` is advisory, and a `TIMEOUT` from a write carries it
-too: when `details.outcome` is `unknown`, or the code is `OUTCOME_UNKNOWN`, read the document or
+`retryable: true` is advisory, and only a read's timeout or network failure carries it
+<!-- md:version 2.0.0 -->; a write that got no clear answer is `retryable: false`. When `details.outcome` is `unknown`, or the code is `OUTCOME_UNKNOWN`, read the document or
 the tree before doing anything else, and never call the write again blindly.
 
 ### Progress, cancellation, and diagnostics
