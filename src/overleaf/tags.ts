@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { asMcpError, McpError } from '../core/errors.js'
 import { AccessPolicy, isPathSafeId } from '../core/policy.js'
+import { isUnconfirmedHttpWriteError } from './recovery.js'
 
 interface TagsHttp {
   getJson(path: string): Promise<unknown>
@@ -63,17 +64,6 @@ interface StoredTag {
   name: string
   color?: string
   projectIds: string[]
-}
-
-/**
- * A failure after which the write may still have applied: no answer, a cut-off answer, or a
- * server error. Every other failure is Overleaf refusing the request.
- */
-function mayHaveApplied(error: McpError): boolean {
-  if (error.code === 'TIMEOUT') return true
-  if (error.code !== 'REMOTE_ERROR') return false
-  const status = error.details?.status
-  return error.details?.kind === 'network' || (typeof status === 'number' && status >= 500)
 }
 
 function validateName(name: string): void {
@@ -271,7 +261,7 @@ export class TagsApi {
       if (parsed.success && isPathSafeId(parsed.data._id)) createdId = parsed.data._id
     } catch (error) {
       failure = asMcpError(error)
-      if (!mayHaveApplied(failure)) throw failure
+      if (!isUnconfirmedHttpWriteError(failure)) throw failure
     }
     const after = await this.#readBack(failure)
     const found = after?.find(tag => tag.name === name)
@@ -302,7 +292,7 @@ export class TagsApi {
       await send()
     } catch (error) {
       failure = asMcpError(error)
-      if (!mayHaveApplied(failure)) throw failure
+      if (!isUnconfirmedHttpWriteError(failure)) throw failure
     }
     const after = await this.#readBack(failure)
     const deleted = action === 'delete'

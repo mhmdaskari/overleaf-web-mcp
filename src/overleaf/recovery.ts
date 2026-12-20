@@ -44,6 +44,19 @@ export function isUnconfirmedWriteError(error: unknown): error is McpError {
   return error instanceof McpError && (error.code === 'TIMEOUT' || error.code === 'OUTCOME_UNKNOWN')
 }
 
+/**
+ * True for a REST write failure after which the request may still have applied: a timeout, a
+ * network failure or cut-off answer (`details.kind: "network"`), or HTTP 5xx, which Overleaf can
+ * send after it acted. Any other failure is Overleaf refusing the request, so nothing changed.
+ * Such a write is observed, never resent.
+ */
+export function isUnconfirmedHttpWriteError(error: unknown): boolean {
+  if (isUnconfirmedWriteError(error)) return true
+  if (!(error instanceof McpError) || error.code !== 'REMOTE_ERROR') return false
+  const status = error.details?.status
+  return error.details?.kind === 'network' || (typeof status === 'number' && status >= 500)
+}
+
 /** The known reason of an `otUpdateError` that left a write unconfirmed, for the error reporting it. */
 export function refusedUpdateReason(error: unknown): string | undefined {
   if (!(error instanceof McpError) || error.details?.event !== 'otUpdateError') return undefined

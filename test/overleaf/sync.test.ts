@@ -40,6 +40,8 @@ class FakeProject {
   dropUploads = new Set<string>()
   /** Uploads that time out, after landing or without landing. */
   timeoutUploads = new Map<string, 'landed' | 'lost'>()
+  /** How each upload in timeoutUploads fails: a timeout unless a test says otherwise. */
+  unansweredUpload = (): McpError => new McpError('TIMEOUT', 'Overleaf request timed out.', { retryable: true })
   rateLimitUploads = new Set<string>()
   /** Creates that fail after the document is made, left empty or holding the content anyway. */
   failCreates = new Map<string, 'empty' | 'landed'>()
@@ -217,7 +219,7 @@ class FakeProject {
             const bytes = await readFile(localPath)
             this.put(path, /\.(tex|bib|txt)$/u.test(path) ? new TextDecoder().decode(bytes) : bytes)
           }
-          throw new McpError('TIMEOUT', 'Overleaf request timed out.', { retryable: true })
+          throw this.unansweredUpload()
         }
         if (folderPath !== '' && this.entities.get(folderPath)?.type !== 'folder') {
           throw new McpError('INVALID_ARGUMENT', 'The destination folder no longer exists in the project tree.')
@@ -1572,6 +1574,43 @@ describe('batch_upload', () => {
         action: 'upload',
         errorCode: 'OUTCOME_UNKNOWN',
         message: expect.stringContaining('get_project_tree'),
+      },
+    ])
+  })
+
+  test.each<[string, () => McpError]>([
+    ['a network failure', () => new McpError('REMOTE_ERROR', 'request failed', { details: { kind: 'network' } })],
+    ['HTTP 502', () => new McpError('REMOTE_ERROR', 'HTTP 502', { details: { status: 502, path: '/x' } })],
+  ])('classifies an upload that met %s from the tree read back, as a timed-out one', async (_, failure) => {
+    const project = new FakeProject({ 'main.tex': 'x' })
+    project.unansweredUpload = failure
+    project.timeoutUploads.set('landed.png', 'landed')
+    project.timeoutUploads.set('lost.png', 'lost')
+    const root = await localFolder({ 'landed.png': png(1), 'lost.png': png(2) })
+
+    const result = await new SyncApi(project.deps()).batchUpload(
+      PROJECT,
+      ['landed.png', 'lost.png'].map(name => ({ localPath: join(root, name), destinationPath: name }))
+    )
+
+    expect(project.mutations).toEqual(['upload landed.png', 'upload lost.png'])
+    expect(result.completed).toEqual([
+      {
+        destinationPath: 'landed.png',
+        action: 'upload',
+        entityId: project.entities.get('landed.png')!.id,
+        entityType: 'file',
+        replaced: false,
+        recoveredAfterTimeout: true,
+      },
+    ])
+    // Nothing reached the path, and the failure keeps its own code.
+    expect(result.failed).toEqual([
+      {
+        destinationPath: 'lost.png',
+        action: 'upload',
+        errorCode: 'REMOTE_ERROR',
+        message: expect.stringContaining('had not landed'),
       },
     ])
   })

@@ -4,7 +4,7 @@ import { McpError } from '../core/errors.js'
 import { AccessPolicy, assertPathSafeId } from '../core/policy.js'
 import { normalizeLf } from '../core/text.js'
 import type { ReadFileResult } from './documents.js'
-import { isUnconfirmedWriteError } from './recovery.js'
+import { isUnconfirmedHttpWriteError } from './recovery.js'
 import { normalizeProjectPath } from './tree.js'
 
 export interface HistoryJsonGetter {
@@ -366,7 +366,7 @@ export class HistoryApi {
       created = createdLabelSchema.parse(response)
     } catch (error) {
       // An answer in an unknown shape leaves the label's fate unknown, as a lost one does.
-      if (!isUnconfirmedWriteError(error) && !(error instanceof z.ZodError)) throw error
+      if (!isUnconfirmedHttpWriteError(error) && !(error instanceof z.ZodError)) throw error
       const matches = (await readBack()).filter(
         label => !before.has(label.id) && label.comment === comment && label.version === version
       )
