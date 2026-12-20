@@ -167,13 +167,13 @@ export class OverleafHttpClient {
       } catch (error) {
         if (error instanceof McpError) throw error
         const name = (error as { name?: unknown } | null)?.name
+        // Only a read is marked retryable: a write that got no answer may have applied.
         if (name === 'TimeoutError' || name === 'AbortError') {
           throw new McpError('TIMEOUT', `Overleaf request timed out: ${method} ${path}`, {
-            retryable: true,
+            retryable: isRead,
             cause: error,
           })
         }
-        // The answer was cut off. Only a read is marked retryable: a write may have applied.
         throw new McpError('REMOTE_ERROR', `Overleaf's answer was cut off: ${method} ${path}`, {
           retryable: isRead,
           details: { kind: 'network' },
@@ -214,6 +214,7 @@ export class OverleafHttpClient {
     }
     const url = target.href
     const mutating = !['GET', 'HEAD'].includes(method)
+    const isRead = !mutating || options.read === true
     const headers = new Headers(options.headers)
     const cookies = await this.jar.getCookieString(url)
     if (cookies) headers.set('cookie', cookies)
@@ -242,14 +243,15 @@ export class OverleafHttpClient {
         ...(body === undefined ? {} : { body: body instanceof FormData ? body : JSON.stringify(body) }),
       })
     } catch (error) {
+      // Only a read is marked retryable: a write that got no answer may have applied.
       if (signal.aborted) {
         throw new McpError('TIMEOUT', `Overleaf request timed out: ${method} ${path}`, {
-          retryable: true,
+          retryable: isRead,
           cause: error,
         })
       }
       throw new McpError('REMOTE_ERROR', `Overleaf request failed: ${method} ${path}`, {
-        retryable: true,
+        retryable: isRead,
         details: { kind: 'network' },
         cause: error,
       })

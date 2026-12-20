@@ -1057,4 +1057,191 @@ describe('review comments API', () => {
     expect(http.getJson).toHaveBeenCalledOnce()
     expect(connection.submitUpdate).not.toHaveBeenCalled()
   })
+
+  // A REST write that met a network failure or HTTP 5xx may have applied before the answer was lost.
+  const unanswered: Array<[string, () => McpError]> = [
+    ['a network failure', () => new McpError('REMOTE_ERROR', 'request failed', { details: { kind: 'network' } })],
+    ['HTTP 502', () => new McpError('REMOTE_ERROR', 'HTTP 502', { details: { status: 502, path: '/x' } })],
+  ]
+  const refused = (): McpError => new McpError('REMOTE_ERROR', 'HTTP 400', { details: { status: 400, path: '/x' } })
+
+  test.each(unanswered)('recovers a reply that applied despite %s, without resending it', async (_, failure) => {
+    const now = Date.now()
+    const http = {
+      postJson: vi.fn(async () => {
+        throw failure()
+      }),
+      getJson: vi
+        .fn()
+        .mockResolvedValueOnce({ open: { messages: [] } })
+        .mockResolvedValueOnce({ open: { messages: [reply('new-message', now + 1)] } }),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connectionHarness([]).connections, { currentUserId: 'user', now: () => now })
+
+    await expect(api.replyToComment('project', 'open', 'My reply')).resolves.toMatchObject({
+      message: { id: 'new-message' },
+      recoveredAfterTimeout: true,
+    })
+    expect(http.postJson).toHaveBeenCalledOnce()
+  })
+
+  test.each(unanswered)('a reply not found after %s is OUTCOME_UNKNOWN, not REMOTE_ERROR', async (_, failure) => {
+    const http = {
+      postJson: vi.fn(async () => {
+        throw failure()
+      }),
+      getJson: vi.fn(async () => ({ open: { messages: [] } })),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connectionHarness([]).connections, { currentUserId: 'user' })
+
+    await expect(api.replyToComment('project', 'open', 'My reply')).rejects.toMatchObject({
+      code: 'OUTCOME_UNKNOWN',
+      retryable: false,
+    })
+    expect(http.postJson).toHaveBeenCalledOnce()
+  })
+
+  test('a reply Overleaf refused with HTTP 400 keeps its code and is not read back', async () => {
+    const http = {
+      postJson: vi.fn(async () => {
+        throw refused()
+      }),
+      getJson: vi.fn(async () => ({ open: { messages: [] } })),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connectionHarness([]).connections, { currentUserId: 'user' })
+
+    await expect(api.replyToComment('project', 'open', 'My reply')).rejects.toMatchObject({
+      code: 'REMOTE_ERROR',
+      details: { status: 400 },
+    })
+    expect(http.getJson).toHaveBeenCalledOnce()
+  })
+
+  test.each(unanswered)('attaches a comment whose thread was created despite %s', async (_, failure) => {
+    const { connection, connections } = connectionHarness([
+      shareDocument('hello', 1),
+      shareDocument('hello', 2, [{ op: { p: 1, c: 'el', t: 'thread' } }]),
+    ])
+    const http = {
+      getJson: vi.fn(async () => ({ thread: { messages: [{ id: 'message', content: 'Review this' }] } })),
+      postJson: vi.fn(async () => {
+        throw failure()
+      }),
+      deleteJson: vi.fn(async () => ({})),
+    }
+    const api = new CommentsApi(http, connections, { threadIdFactory: () => 'thread' })
+
+    await expect(api.addComment(addCommentInput())).resolves.toMatchObject({ threadId: 'thread' })
+    expect(http.postJson).toHaveBeenCalledOnce()
+    expect(connection.submitUpdate).toHaveBeenCalledOnce()
+  })
+
+  test.each(unanswered)(
+    'a comment thread not found after %s is OUTCOME_UNKNOWN, with nothing attached',
+    async (_, failure) => {
+      const { connection, connections } = connectionHarness([shareDocument('hello', 1)])
+      const http = {
+        getJson: vi.fn(async () => ({})),
+        postJson: vi.fn(async () => {
+          throw failure()
+        }),
+        deleteJson: vi.fn(async () => ({})),
+      }
+      const api = new CommentsApi(http, connections, { threadIdFactory: () => 'thread' })
+
+      await expect(api.addComment(addCommentInput())).rejects.toMatchObject({
+        code: 'OUTCOME_UNKNOWN',
+        details: { threadId: 'thread' },
+      })
+      expect(http.postJson).toHaveBeenCalledOnce()
+      expect(connection.submitUpdate).not.toHaveBeenCalled()
+    }
+  )
+
+  test('a comment thread Overleaf refused with HTTP 400 keeps its code and is not read back', async () => {
+    const { connection, connections } = connectionHarness([shareDocument('hello', 1)])
+    const http = {
+      getJson: vi.fn(async () => ({})),
+      postJson: vi.fn(async () => {
+        throw refused()
+      }),
+      deleteJson: vi.fn(async () => ({})),
+    }
+    const api = new CommentsApi(http, connections, { threadIdFactory: () => 'thread' })
+
+    await expect(api.addComment(addCommentInput())).rejects.toMatchObject({
+      code: 'REMOTE_ERROR',
+      details: { status: 400 },
+    })
+    expect(http.getJson).not.toHaveBeenCalled()
+    expect(connection.submitUpdate).not.toHaveBeenCalled()
+  })
+
+  test.each(unanswered)('observes a ShareJS status change that applied despite %s', async (_, failure) => {
+    const anchored = [{ op: { p: 1, c: 'el', t: 'open' } }]
+    const { connections } = connectionHarness([
+      shareDocument('hello', 1, anchored),
+      shareDocument('hello', 2, anchored),
+    ])
+    const http = {
+      getJson: vi.fn(async () => ({ open: { ...threads.open, resolved: true } })),
+      postJson: vi.fn(async () => {
+        throw failure()
+      }),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connections, { recoveryTimeoutMs: 0, recoveryPollIntervalMs: 0 })
+
+    await expect(api.setCommentStatus(statusInput('sharejs'))).resolves.toMatchObject({
+      status: 'resolved',
+      recoveredAfterTimeout: true,
+    })
+    expect(http.postJson).toHaveBeenCalledOnce()
+    expect(connections.invalidate).toHaveBeenCalledWith('project')
+  })
+
+  test.each(unanswered)('a ShareJS status change not seen after %s is not applied', async (_, failure) => {
+    const anchored = [{ op: { p: 1, c: 'el', t: 'open' } }]
+    const { connections } = connectionHarness([
+      shareDocument('hello', 1, anchored),
+      shareDocument('hello', 1, anchored),
+    ])
+    const http = {
+      getJson: vi.fn(async () => threads),
+      postJson: vi.fn(async () => {
+        throw failure()
+      }),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connections, { recoveryTimeoutMs: 0, recoveryPollIntervalMs: 0 })
+
+    await expect(api.setCommentStatus(statusInput('sharejs'))).rejects.toMatchObject({
+      code: 'REMOTE_ERROR',
+      retryable: false,
+      details: { threadId: 'open', outcome: 'not_applied' },
+    })
+    expect(http.postJson).toHaveBeenCalledOnce()
+  })
+
+  test('a ShareJS status change Overleaf refused with HTTP 400 keeps its code without observation', async () => {
+    const anchored = [{ op: { p: 1, c: 'el', t: 'open' } }]
+    const { connections } = connectionHarness([shareDocument('hello', 1, anchored)])
+    const http = {
+      getJson: vi.fn(async () => threads),
+      postJson: vi.fn(async () => {
+        throw refused()
+      }),
+      deleteJson: vi.fn(),
+    }
+    const api = new CommentsApi(http, connections, { recoveryTimeoutMs: 0, recoveryPollIntervalMs: 0 })
+
+    await expect(api.setCommentStatus(statusInput('sharejs'))).rejects.toMatchObject({
+      code: 'REMOTE_ERROR',
+      details: { status: 400 },
+    })
+    expect(connections.invalidate).not.toHaveBeenCalled()
+  })
 })

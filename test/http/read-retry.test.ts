@@ -251,3 +251,63 @@ describe('retryRead', () => {
     expect(isTransientJoinFailure(error)).toBe(transient)
   })
 })
+
+describe('retryable on a failed write', () => {
+  const stalls = (_url: string, init?: RequestInit): Promise<Response> =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'TimeoutError')))
+    })
+  const bodyTimesOut = async (): Promise<Response> =>
+    await Promise.resolve(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new DOMException('timed out', 'TimeoutError'))
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      )
+    )
+  const networkFails = async (): Promise<Response> => await Promise.reject(new TypeError('fetch failed'))
+
+  test.each(['POST', 'PUT', 'DELETE'])(
+    'a %s that timed out or met a network failure is not retryable',
+    async method => {
+      const timedOut = client(stalls, { readAttempts: 1 }).http
+      await expect(timedOut.request(method, '/project/p/x', {}, { timeoutMs: 5 })).rejects.toMatchObject({
+        code: 'TIMEOUT',
+        retryable: false,
+      })
+      const network = client(networkFails, { readAttempts: 1 }).http
+      await expect(network.request(method, '/project/p/x', {})).rejects.toMatchObject({
+        code: 'REMOTE_ERROR',
+        retryable: false,
+        details: { kind: 'network' },
+      })
+    }
+  )
+
+  test('a write whose answer timed out while it was read is not retryable', async () => {
+    const { http } = client(vi.fn(bodyTimesOut))
+    await expect(http.postJson('/project/p/doc', {})).rejects.toMatchObject({ code: 'TIMEOUT', retryable: false })
+    await expect(http.deleteJson('/project/p/doc/d')).rejects.toMatchObject({ code: 'TIMEOUT', retryable: false })
+  })
+
+  test('the same failures on a read stay retryable', async () => {
+    const timedOut = client(stalls, { readAttempts: 1 }).http
+    await expect(timedOut.request('GET', '/project/p', undefined, { timeoutMs: 5 })).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      retryable: true,
+    })
+    await expect(timedOut.postJson('/project/p/search', {}, { timeoutMs: 5, read: true })).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      retryable: true,
+    })
+    const network = client(networkFails, { readAttempts: 1 }).http
+    await expect(network.getJson('/project/p')).rejects.toMatchObject({ code: 'REMOTE_ERROR', retryable: true })
+    await expect(client(vi.fn(bodyTimesOut)).http.getJson('/project/p')).rejects.toMatchObject({
+      code: 'TIMEOUT',
+      retryable: true,
+    })
+  })
+})

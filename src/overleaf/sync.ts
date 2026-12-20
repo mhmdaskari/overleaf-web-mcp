@@ -21,6 +21,7 @@ import type {
   UploadedFile,
   UploadFileOptions,
 } from './entities.js'
+import { isUnconfirmedHttpWriteError } from './recovery.js'
 import {
   normalizeProjectPath,
   parentPath,
@@ -156,7 +157,7 @@ export interface BatchUploadOutcome {
   entityType?: 'doc' | 'file'
   /** For an upload: something was already at the path and was replaced. */
   replaced?: boolean
-  /** The upload timed out, and the tree read back afterwards shows it landed. */
+  /** The upload got no clear answer, and the tree read back afterwards shows it landed. */
   recoveredAfterTimeout?: true
 }
 
@@ -731,7 +732,7 @@ export class SyncApi {
       if (options.stopOnError === true) halted = true
     }
     const localHashes = new Map<string, string>()
-    const timedOut = new Map<string, { localPath: string; localHash: string }>()
+    const unconfirmed = new Map<string, { localPath: string; localHash: string }>()
     const ensureFolder = this.#folderMaker(
       projectId,
       [...before.values()].filter(entity => entity.type === 'folder').map(entity => entity.path),
@@ -808,8 +809,8 @@ export class SyncApi {
             onSkipped: entityType => result.skipped.push({ destinationPath, localPath, entityType }),
             onUploaded: outcome => result.completed.push(outcome),
             onFailed: (failure, localHash) => {
-              if (failure.code === 'TIMEOUT' && localHash !== undefined) {
-                timedOut.set(destinationPath, { localPath, localHash })
+              if (isUnconfirmedHttpWriteError(failure) && localHash !== undefined) {
+                unconfirmed.set(destinationPath, { localPath, localHash })
               }
               record({ destinationPath, action: 'upload', errorCode: failure.code, message: failure.message })
               // Every further upload would be refused too, so none is sent.
@@ -828,7 +829,7 @@ export class SyncApi {
       } catch {
         result.verified = false
       }
-      if (after !== undefined) this.#verifyBatch(result, after, before, localHashes, timedOut)
+      if (after !== undefined) this.#verifyBatch(result, after, before, localHashes, unconfirmed)
     }
     if (result.failed.length > 0 || result.remaining.length > 0) result.status = 'partial'
     return result
@@ -901,7 +902,7 @@ export class SyncApi {
 
   /**
    * Checks every completed entry against the tree read back after the uploads, moving any the
-   * tree contradicts to `failed`, and classifies each timed-out upload as landed, not landed, or
+   * tree contradicts to `failed`, and classifies each upload that got no clear answer as landed, not landed, or
    * unknown from the same tree.
    */
   #verifyBatch(
@@ -909,7 +910,7 @@ export class SyncApi {
     after: ProjectTree,
     before: Map<string, ProjectEntity>,
     localHashes: Map<string, string>,
-    timedOut: Map<string, { localPath: string; localHash: string }>
+    unconfirmed: Map<string, { localPath: string; localHash: string }>
   ): void {
     const byPath = new Map(after.entities.map(entity => [entity.path, entity]))
     const verified: BatchUploadOutcome[] = []
@@ -947,7 +948,7 @@ export class SyncApi {
       verified.push(outcome)
     }
 
-    for (const [destinationPath, { localHash }] of timedOut) {
+    for (const [destinationPath, { localHash }] of unconfirmed) {
       const index = result.failed.findIndex(
         failure => failure.destinationPath === destinationPath && failure.action === 'upload'
       )
@@ -971,14 +972,14 @@ export class SyncApi {
         (previous?.type === 'file' && now?.type === 'file' && now.id === previous.id && now.hash === previous.hash)
       ) {
         result.failed[index]!.message =
-          'The upload timed out, and the project read back afterwards shows this path unchanged, so it had not landed. It was not resubmitted; it could still land late, so check get_project_tree before uploading it again.'
+          'The upload got no clear answer, and the project read back afterwards shows this path unchanged, so it had not landed. It was not resubmitted; it could still land late, so check get_project_tree before uploading it again.'
       } else {
         result.failed[index] = {
           destinationPath,
           action: 'upload',
           errorCode: 'OUTCOME_UNKNOWN',
           message:
-            'The upload timed out, and the project read back afterwards does not show whether it landed. It was not resubmitted; check get_project_tree before uploading it again.',
+            'The upload got no clear answer, and the project read back afterwards does not show whether it landed. It was not resubmitted; check get_project_tree before uploading it again.',
         }
       }
     }

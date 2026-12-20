@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { McpError } from '../../src/core/errors.js'
 import {
   isUnchangedDocument,
+  isUnconfirmedHttpWriteError,
   isUnconfirmedWriteError,
   notAppliedError,
   observeUnconfirmedWrite,
@@ -265,5 +266,23 @@ describe('unconfirmed write recovery', () => {
     expect(isUnchangedDocument(document('old', 4), before)).toBe(false)
     expect(isUnchangedDocument(document('new', 3), before)).toBe(false)
     expect(isUnchangedDocument(document('old', 3, 'history-ot'), before)).toBe(false)
+  })
+})
+
+describe('isUnconfirmedHttpWriteError', () => {
+  test.each<[string, unknown, boolean]>([
+    ['a timeout', new McpError('TIMEOUT', 'x'), true],
+    ['an unknown outcome', new McpError('OUTCOME_UNKNOWN', 'x'), true],
+    ['a network failure', new McpError('REMOTE_ERROR', 'x', { details: { kind: 'network' } }), true],
+    ['HTTP 500', new McpError('REMOTE_ERROR', 'x', { details: { status: 500 } }), true],
+    ['HTTP 504', new McpError('REMOTE_ERROR', 'x', { details: { status: 504 } }), true],
+    ['HTTP 400', new McpError('REMOTE_ERROR', 'x', { details: { status: 400 } }), false],
+    ['a redirect', new McpError('REMOTE_ERROR', 'x', { details: { status: 302 } }), false],
+    ['a remote error with no status', new McpError('REMOTE_ERROR', 'x'), false],
+    ['a refusal', new McpError('PERMISSION_DENIED', 'x'), false],
+    ['a rate limit', new McpError('RATE_LIMITED', 'x', { details: { status: 429 } }), false],
+    ['a plain error', new Error('x'), false],
+  ])('%s is %s', (_, error, expected) => {
+    expect(isUnconfirmedHttpWriteError(error)).toBe(expected)
   })
 })

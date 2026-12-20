@@ -16,6 +16,7 @@ import {
 import type { JoinedDocument } from '../protocol/project-connection.js'
 import {
   isUnchangedDocument,
+  isUnconfirmedHttpWriteError,
   isUnconfirmedWriteError,
   notAppliedError,
   observeUnconfirmedWrite,
@@ -443,10 +444,10 @@ export class CommentsApi {
         }
       )
     } catch (error) {
-      if (!isUnconfirmedWriteError(error)) {
+      if (!isUnconfirmedHttpWriteError(error)) {
         throw error
       }
-      // A timed-out POST is accepted only when author, content, and request window identify one reply.
+      // A POST with no clear answer is accepted only when author, content, and request window identify one reply.
       const matched =
         this.#currentUserId === undefined
           ? []
@@ -531,7 +532,7 @@ export class CommentsApi {
               content: messageContent,
             })
           } catch (error) {
-            if (!isUnconfirmedWriteError(error)) {
+            if (!isUnconfirmedHttpWriteError(error)) {
               throw asMcpError(error)
             }
             // A failed read-back cannot tell whether the thread was created, so it is not retryable either.
@@ -763,7 +764,9 @@ export class CommentsApi {
             submitError = error
           }
           await leaveQuietly(connection, entity.id)
-          if (isUnconfirmedWriteError(submitError)) {
+          // The ShareJS route is REST, whose network failures and 5xx can follow an applied change.
+          const unconfirmed = before.protocol === 'history-ot' ? isUnconfirmedWriteError : isUnconfirmedHttpWriteError
+          if (unconfirmed(submitError)) {
             return {
               before,
               entity,

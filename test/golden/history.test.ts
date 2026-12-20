@@ -382,6 +382,65 @@ describe('manage_history create_label', () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  // Overleaf may have created the label before the answer was lost, as after a timeout.
+  test.each([
+    ['met a network failure', 'applied', true],
+    ['met a network failure', 'not applied', false],
+    ['got HTTP 502', 'applied', true],
+    ['got HTTP 502', 'not applied', false],
+  ])('a create that %s and was %s is read back, never sent twice', async (failure, _name, applied) => {
+    let labels = [storedLabel('same', 'Before revising', 12)]
+    const { runtime, fetches, directory } = await createTestRuntime({
+      fetcher: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.pathname === '/project/p/updates') return Response.json(updatesAt(12))
+        if (url.pathname === '/project/p/labels' && init?.method === 'POST') {
+          if (applied) labels = [...labels, storedLabel('label-new', 'Before revising', 12)]
+          if (failure === 'got HTTP 502') return new Response('bad gateway', { status: 502 })
+          throw new TypeError('fetch failed')
+        }
+        if (url.pathname === '/project/p/labels') return Response.json(labels)
+        throw new Error(`unexpected ${url.pathname}`)
+      },
+    })
+    try {
+      const outcome = await createOverleafService(runtime)
+        .manage_history({ projectId: 'p', action: 'create_label', comment: 'Before revising' })
+        .catch((error: unknown) => error)
+      expect(fetches.filter(fetch => fetch.startsWith('POST'))).toHaveLength(1)
+      expect(outcome).toMatchObject(
+        applied
+          ? { label: { id: 'label-new' }, verified: true, recoveredAfterTimeout: true }
+          : { code: 'OUTCOME_UNKNOWN', retryable: false, details: { outcome: 'unknown' } }
+      )
+    } finally {
+      await runtime.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  test('a create Overleaf refused with HTTP 400 keeps its code and is not read back', async () => {
+    const { runtime, fetches, directory } = await createTestRuntime({
+      fetcher: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        if (url.pathname === '/project/p/updates') return Response.json(updatesAt(12))
+        if (url.pathname === '/project/p/labels' && init?.method === 'POST') return new Response('', { status: 400 })
+        if (url.pathname === '/project/p/labels') return Response.json([])
+        throw new Error(`unexpected ${url.pathname}`)
+      },
+    })
+    try {
+      const outcome = await createOverleafService(runtime)
+        .manage_history({ projectId: 'p', action: 'create_label', comment: 'Before revising' })
+        .catch((error: unknown) => error)
+      expect(outcome).toMatchObject({ code: 'REMOTE_ERROR', retryable: false, details: { status: 400 } })
+      expect(fetches).toEqual(['GET /project/p/updates?min_count=1', 'GET /project/p/labels', 'POST /project/p/labels'])
+    } finally {
+      await runtime.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('read_file_version', () => {
