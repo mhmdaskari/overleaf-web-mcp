@@ -156,7 +156,7 @@ is left.
 
 Schedule it once a day. Any interval under five days works; daily leaves four days of slack for a
 laptop that was asleep. Schedulers do not source your login shell, so give them the absolute path
-of a Node 20 or newer binary and of the installed package rather than `npx`. With the right Node
+of a Node 22 or newer binary and of the installed package rather than `npx`. With the right Node
 active, `command -v node` and `npm root -g` print the two paths used below; adjust them to yours.
 
 **macOS, `launchd`.** Save as `~/Library/LaunchAgents/com.overleaf-web-mcp.keepalive.plist`, then
@@ -214,7 +214,7 @@ same `env` block as the others:
 The server makes one routing decision for `OVERLEAF_BASE_URL` at startup and applies it to every
 connection: REST requests, the Socket.IO handshake, and the collaboration WebSocket always take
 the same route, as the handshake's load-balancer cookie requires. It does not rely on Node's own
-proxy support, so it works on Node 20 and needs no `NODE_USE_ENV_PROXY`.
+proxy support, so it needs no `NODE_USE_ENV_PROXY`.
 
 - The variable follows the scheme of `OVERLEAF_BASE_URL`: `HTTPS_PROXY` for an `https://` origin,
   `HTTP_PROXY` for an `http://` one, with no fallback from one to the other. A lowercase name

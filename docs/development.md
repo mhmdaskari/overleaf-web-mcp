@@ -12,7 +12,7 @@ npm run build        # emits dist/
 npx tsx scripts/check-pack.ts  # after a build: checks the published file list
 ```
 
-Every push and pull request runs the same steps in CI on Ubuntu with Node 20 and 24, and the
+Every push and pull request runs the same steps in CI on Ubuntu with Node 22 and 24, and the
 type-check, tests, and build on Windows and macOS with Node 24. Releases run them again before
 publishing.
 

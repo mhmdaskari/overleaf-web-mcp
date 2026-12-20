@@ -53,7 +53,7 @@ turn, so we look for a way to extend an existing one first.
 
 ### Set up
 
-You need Node.js 20 or newer.
+You need Node.js 22 or newer.
 
 ```bash
 git clone https://github.com/mhmdaskari/overleaf-web-mcp.git
@@ -66,7 +66,7 @@ npm test               # vitest, no network needed
 npm run build          # emits dist/
 ```
 
-CI runs these on Ubuntu with Node 20 and 24, and the type-check, tests, and build on Windows and
+CI runs these on Ubuntu with Node 22 and 24, and the type-check, tests, and build on Windows and
 macOS, for every pull request. The
 [development guide](https://mhmdaskari.github.io/overleaf-web-mcp/development/) covers the test
 suites, the live tests, and the documentation site in more detail.

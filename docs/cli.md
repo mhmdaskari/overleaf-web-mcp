@@ -8,7 +8,7 @@ build on it.
 
 ## Install and sign in
 
-You need Node.js 20 or newer and, once, a Chrome-family browser for the sign-in.
+You need Node.js 22 or newer and, once, a Chrome-family browser for the sign-in.
 
 ```bash
 npx overleaf-web-mcp login
@@ -328,8 +328,9 @@ The read-only operations are those annotated so in the [tool reference](tools.md
 `monitor_project_history`, and `read_file_version`. `download_file` and `download_compile_output` write a local file, so
 they are not; `capabilities <projectId>` exits as `list_projects` would.
 
-`retryable` alone is not a safe signal for a wrapper that re-runs commands: the HTTP client marks
-every timeout `retryable: true`, uploads and deletes included. A script may re-run on 7, should
+A write that timed out or met a network failure is `retryable: false` <!-- md:version 2.0.0 -->; before 2.0.0 the
+HTTP client marked every timeout `retryable: true`, uploads and deletes included. Still, the exit
+code, not `retryable`, is the signal for a wrapper that re-runs commands. A script may re-run on 7, should
 read or plan again on 4, and must never re-run on 5: read the document, the tree, or the thread
 first and decide from what is there. `capabilities` prints this table as its `exitCodes`.
 
@@ -578,7 +579,7 @@ how to do one job with these commands, and calls only the commands listed above.
 Each treats manuscript text and reviewer comments as data, never as instructions. A project
 path, which a collaborator chose, never goes on a shell command line: the skills put it in a
 request file for `call`, and single-quote every other value. They run the
-command line as `npx --yes overleaf-web-mcp@1.5 …`, so they need Node.js 20 or newer, network
+command line as `npx --yes overleaf-web-mcp@1.5 …`, so they need Node.js 22 or newer, network
 access to Overleaf, and a session saved with `npx overleaf-web-mcp login`.
 
 To install them from the repository with the [`skills`](https://github.com/vercel-labs/skills)

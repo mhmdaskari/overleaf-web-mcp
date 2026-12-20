@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Node.js 20 or newer. Check with `node --version`.
+- Node.js 22 or newer. Check with `node --version`.
 - A Chrome-family browser for the one-time sign-in: Google Chrome, Chromium, Brave, or Microsoft
   Edge.
 - An Overleaf account with access to the projects you want to work on.
@@ -236,7 +236,7 @@ in `$(npm root -g)/overleaf-web-mcp/skills` after a global install;
   of relying on `PATH`:
 
     ```bash
-    npm install -g overleaf-web-mcp   # with Node 20+ active
+    npm install -g overleaf-web-mcp   # with Node 22+ active
     claude mcp add overleaf --scope user -- \
       "$(dirname "$(nvm which 22)")/node" \
       "$(npm root -g)/overleaf-web-mcp/dist/cli.js" serve

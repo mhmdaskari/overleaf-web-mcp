@@ -573,11 +573,12 @@ in order:
    large batch soon after the first can hit it. A `RATE_LIMITED` folder creation stops the call
    the same way.
 4. The tree is read back once. An upload that is not there, or a binary whose hash differs from
-   the local file, moves to `failed` with `REMOTE_ERROR`. An upload that timed out is classified,
-   never sent again: a binary now in the tree with the local file's hash moves to `completed`
+   the local file, moves to `failed` with `REMOTE_ERROR`. An upload that timed out, met a network
+   failure, or got HTTP 5xx <!-- md:version 2.0.0 --> is classified, never sent again: a binary now in the tree with the local file's hash moves to `completed`
    with `recoveredAfterTimeout: true`, since the path holds what was asked for whether or not
    this upload put it there. A path that was empty before and after, or holds the same binary
-   with the same hash as before, stays failed with `TIMEOUT`: it had not landed when the tree was
+   with the same hash as before, stays failed with its own code, `TIMEOUT` or `REMOTE_ERROR`: it
+   had not landed when the tree was
    read, though it could still land late. Anything else, a document for example, since documents
    have no hash, stays failed with `OUTCOME_UNKNOWN`. Check `get_project_tree` before uploading
    that file again.
@@ -1354,8 +1355,9 @@ project's track-changes state is read before the reply is posted, so a project j
 leaves nothing posted and is safe to retry. Returns
 `threadId` and the created `message` (`id`, `author` `{ id, displayName }`, `content`,
 `timestamp`), plus `trackChangesActive`, `writeMode`, and `recoveredAfterTimeout: true` when a
-timed-out reply was confirmed. The created message is the one message that was not in the thread
-before the reply, from this account, with this content. A reply that timed out is accepted only
+reply that got no clear answer was confirmed: one that timed out, or met a network failure or HTTP
+5xx <!-- md:version 2.0.0 -->. The created message is the one message that was not in the thread
+before the reply, from this account, with this content. Such a reply is accepted only
 when the refreshed thread shows exactly one such new message within the request window, so no
 reply is posted twice. If Overleaf accepted the reply but it cannot be singled out when read
 back, the call fails with `OUTCOME_UNKNOWN`; do not retry it.
@@ -1378,7 +1380,9 @@ Create a thread anchored to exact text.
 Returns `threadId`, the created `thread` in the same shape as `list_comments` (without position
 fields) when it could be read back, and verification details: `revision`, `protocol`,
 `trackChangesActive`, `writeMode`, and `recoveredAfterTimeout`. The thread is created and then
-attached to the range through OT. An attachment that timed out, lost its socket after it was
+attached to the range through OT. A thread creation that timed out, or met a network failure or
+HTTP 5xx <!-- md:version 2.0.0 -->, is read back, never resent; when the thread is not there the call fails with
+`OUTCOME_UNKNOWN` and nothing is attached. An attachment that timed out, lost its socket after it was
 sent, or whose verification read failed is never resent: the document is observed for a bounded
 window. `recoveredAfterTimeout: true` means the range was found; `OUTCOME_UNKNOWN` with
 `details.threadId` means it could not be settled. Only when the unchanged document proves the
@@ -1405,9 +1409,10 @@ A thread not anchored in `filePath` fails with `NOT_FOUND` and nothing changes. 
 `writeMode: "untracked"`, and `recoveredAfterTimeout: true` when the change was confirmed by
 observation. On a history-OT document the status is verified from the
 document snapshot, also for a comment whose anchored text was deleted. A change that timed out,
-lost its socket, or whose verification read failed is never resent but observed:
-`recoveredAfterTimeout: true` when the requested status is live, `TIMEOUT`, or `REMOTE_ERROR`
-after a lost socket, with `details.outcome: "not_applied"` and `retryable: false` when it never
+lost its socket, met a network failure or HTTP 5xx on a ShareJS document <!-- md:version 2.0.0 -->, or whose
+verification read failed is never resent but observed:
+`recoveredAfterTimeout: true` when the requested status is live, `TIMEOUT` after a timeout or
+`REMOTE_ERROR` otherwise, with `details.outcome: "not_applied"` and `retryable: false` when it never
 appeared, and `OUTCOME_UNKNOWN` when it cannot be observed, or when Overleaf accepted the change
 but the requested status was not seen.
 
@@ -1580,7 +1585,8 @@ working, and a document that was the root document stays the root. It returns `f
 and `trackChangesActive`, read from a fresh join, and `contentMatches`, `true` when its text equals
 what `read_file_version` reads. `false` can mean that version held tracked deletions.
 
-Neither action is retried. A request whose answer was lost or failed is read back:
+Neither action is retried. A request whose answer was lost, or that failed with a network
+failure or HTTP 5xx (<!-- md:version 2.0.0 --> for `create_label`), is read back:
 `recoveredAfterTimeout: true` when it applied; for a restore Overleaf failed with an error and
 that left the file as it was, `REMOTE_ERROR` with `details.outcome: "not_applied"`; and
 otherwise `OUTCOME_UNKNOWN`, which means read the history or the project tree before doing

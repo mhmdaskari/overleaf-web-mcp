@@ -28,7 +28,7 @@ Once it is installed and you are signed in, ask in plain language; the agent pic
 
 ## What you need
 
-- Node.js 20 or newer on your computer. Check with `node --version`.
+- Node.js 22 or newer on your computer. Check with `node --version`.
 - Your own Overleaf account, free or paid, on `www.overleaf.com` or a self-hosted Overleaf. You
   sign in with it and the plugin acts only as you; there is no shared or demo account. A few
   features, such as tracked changes, depend on what your Overleaf plan includes.

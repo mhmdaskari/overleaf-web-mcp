@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         # The lowest supported runtime and the version releases are published from.
-        node-version: ["20", "24"]
+        node-version: ["22", "24"]
 
     steps:
       - name: Check out repository
@@ -78,7 +78,7 @@ jobs:
           '
 
       - name: Verify packed contents
-        # tsx, since Node 20 cannot run TypeScript directly.
+        # tsx, since Node 22 runs TypeScript directly only from 22.18.
         run: npx tsx scripts/check-pack.ts
 
       - name: Build the Claude Desktop extension
