@@ -10,6 +10,16 @@ version, a deprecation is announced at least one minor version ahead with both n
 every change is listed below. Before 1.0.0, a minor or patch release could change them, and each
 such change is listed.
 
+## [2.0.1] - Unreleased
+
+### Internal
+
+- The weekly `Private API check` no longer opens an issue over one failed download
+  ([#111](https://github.com/mhmdaskari/overleaf-web-mcp/issues/111)).
+  `scripts/check-private-api.ts` tries a network error, HTTP 429, or HTTP 5xx up to three more
+  times, 5 to 30 seconds apart, and says why a file could not be read. Routes and messages that
+  an unreadable file might declare are counted as unchecked, not as checked or missing.
+
 ## [2.0.0] - 2026-12-20
 
 A major release that makes failed writes report what is known about them, and requires Node.js

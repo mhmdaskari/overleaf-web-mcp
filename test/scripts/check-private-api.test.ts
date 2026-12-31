@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, test } from 'vitest'
 
 import {
-  checkCatalogue,
   declaredPaths,
   featureRouters,
+  fetchFromGitHub,
   parseCatalogue,
   pathMatches,
   routeDeclared,
@@ -42,9 +42,12 @@ const FIXTURE_SOURCES: Record<string, string> = {
   [REALTIME_ROUTER]: "client.on('joinDoc', function (docId, fromVersion, options, callback) {})",
 }
 
-function fixtureFetch(overrides: Record<string, string | undefined> = {}): FetchSource {
-  const sources = { ...FIXTURE_SOURCES, ...overrides }
-  return async path => sources[path]
+/** Serves the fixtures; a path named in `problems` cannot be read, for that reason. */
+function fixtureFetch(problems: Record<string, string> = {}): FetchSource {
+  return async path => {
+    const problem = problems[path]
+    return problem === undefined ? { text: FIXTURE_SOURCES[path]! } : { problem }
+  }
 }
 
 function markdown(routes: string[], messages: string[] = []): string {
@@ -183,16 +186,87 @@ describe('the check', () => {
     expect(run.stderr).not.toContain('missing socket message joinDoc')
   })
 
-  test('reports a source file it could not read as its own failure, not as missing routes', async () => {
-    const result = await checkCatalogue(
-      parseCatalogue(markdown(ALL_FIXTURE_ROUTES, ['joinDoc'])),
-      fixtureFetch({ [EDITOR_ROUTER]: undefined, [REALTIME_ROUTER]: undefined })
+  test('reports a source file it could not read with the reason, and never as drift', async () => {
+    const run = await runCheck(
+      markdown(ALL_FIXTURE_ROUTES, ['joinDoc', 'leaveDoc']),
+      fixtureFetch({ [EDITOR_ROUTER]: 'HTTP 503 after 4 attempts', [REALTIME_ROUTER]: 'HTTP 404' })
     )
-    expect(result.failures).toContain(`could not read ${EDITOR_ROUTER} from overleaf/overleaf`)
-    expect(result.failures).toContain(`could not read ${REALTIME_ROUTER} from overleaf/overleaf`)
-    expect(result.failures.filter(line => line.startsWith('missing socket message'))).toEqual([])
+    expect(run.exitCode).toBe(1)
+    // The upload and delete routes are declared in the unread file, so nothing is known of them.
+    expect(run.stderr.trimEnd().split('\n')).toEqual([
+      `could not read ${EDITOR_ROUTER} from overleaf/overleaf: HTTP 503 after 4 attempts`,
+      `could not read ${REALTIME_ROUTER} from overleaf/overleaf: HTTP 404`,
+      expect.stringMatching(/^Checked 3 of 5 routes and 0 of 2 socket messages against overleaf\/overleaf; /u),
+    ])
+  })
 
-    const unreachable = await checkCatalogue(parseCatalogue(markdown(ALL_FIXTURE_ROUTES)), async () => undefined)
-    expect(unreachable.failures).toEqual([`could not read ${WEB_ROUTER} from overleaf/overleaf`])
+  test('counts no route as checked when router.mjs could not be read', async () => {
+    const run = await runCheck(
+      markdown(ALL_FIXTURE_ROUTES, ['joinDoc']),
+      fixtureFetch({ [WEB_ROUTER]: 'network error (ECONNRESET) after 4 attempts' })
+    )
+    expect(run.exitCode).toBe(1)
+    expect(run.stderr.trimEnd().split('\n')).toEqual([
+      `could not read ${WEB_ROUTER} from overleaf/overleaf: network error (ECONNRESET) after 4 attempts`,
+      expect.stringMatching(/^Checked 0 of 5 routes and 1 of 1 socket messages against overleaf\/overleaf; /u),
+    ])
+  })
+})
+
+describe('fetching a source file', () => {
+  type Answer = Response | Error
+
+  /** Fetches with the given answers in turn, recording the waits instead of sleeping. */
+  async function fetchWith(answers: Answer[]) {
+    const urls: string[] = []
+    const waits: number[] = []
+    const result = await fetchFromGitHub(REALTIME_ROUTER, {
+      fetch: async url => {
+        urls.push(url)
+        const answer = answers[urls.length - 1]
+        if (answer === undefined) throw new Error('fetched more often than expected')
+        if (answer instanceof Error) throw answer
+        return answer
+      },
+      sleep: async ms => {
+        waits.push(ms)
+      },
+    })
+    return { result, urls, waits }
+  }
+
+  const status = (code: number): Response => new Response('an error page', { status: code })
+  const reset = (): Error =>
+    new TypeError('fetch failed', { cause: Object.assign(new Error('read'), { code: 'ECONNRESET' }) })
+
+  test('reads a file from the default branch in one request', async () => {
+    const { result, urls, waits } = await fetchWith([new Response('source')])
+    expect(result).toEqual({ text: 'source' })
+    expect(urls).toEqual([`https://raw.githubusercontent.com/overleaf/overleaf/HEAD/${REALTIME_ROUTER}`])
+    expect(waits).toEqual([])
+  })
+
+  test('tries again, seconds apart, after a network error, a 429, and a 5xx', async () => {
+    const { result, waits } = await fetchWith([reset(), status(429), status(503), new Response('source')])
+    expect(result).toEqual({ text: 'source' })
+    expect(waits).toHaveLength(3)
+    expect(Math.min(...waits)).toBeGreaterThanOrEqual(5_000)
+  })
+
+  test('does not try again after a 404, since a moved file is what the check looks for', async () => {
+    const { result, waits } = await fetchWith([status(404)])
+    expect(result).toEqual({ problem: 'HTTP 404' })
+    expect(waits).toEqual([])
+  })
+
+  test('gives the last reason once every attempt has failed', async () => {
+    const four = <T>(make: () => T): T[] => Array.from({ length: 4 }, make)
+    expect((await fetchWith(four(() => status(429)))).result).toEqual({ problem: 'HTTP 429 after 4 attempts' })
+    expect((await fetchWith(four(reset))).result).toEqual({
+      problem: 'network error (ECONNRESET) after 4 attempts',
+    })
+    expect((await fetchWith(four(() => new DOMException('timed out', 'TimeoutError')))).result).toEqual({
+      problem: 'no answer in 30 s after 4 attempts',
+    })
   })
 })

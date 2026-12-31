@@ -8,7 +8,9 @@
  * headed "Message", fetches `services/web/app/src/router.mjs` from `overleaf/overleaf`, the feature
  * routers it imports, and each file the messages table names, and checks presence only. Routes
  * marked † are not in Overleaf's public source and are counted, named, and skipped. It exits 1
- * with one line per missing entry or unreadable file. It needs no Overleaf account and no secret.
+ * with one line per missing entry or unreadable file. A failed fetch that may pass is tried again,
+ * and what an unreadable file might declare is left unchecked, never reported missing. It needs no
+ * Overleaf account and no secret.
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -180,39 +182,52 @@ export function routeDeclared(route: CatalogueRoute, declared: readonly Declared
   return matching.length > 0
 }
 
-export type FetchSource = (path: string) => Promise<string | undefined>
+/** A source file's text, or why it could not be read. */
+export type SourceFile = { text: string } | { problem: string }
+export type FetchSource = (path: string) => Promise<SourceFile>
 
 export interface CheckResult {
   /** One line per missing route or message and per source file that could not be read. */
   failures: string[]
+  /** Routes found or known to be missing; the rest may be declared in a file that was not read. */
   checkedRoutes: number
   checkedMessages: number
+  /** Routes and messages the catalogue asks to have checked. */
+  listedRoutes: number
+  listedMessages: number
   skippedRoutes: CatalogueRoute[]
 }
 
 export async function checkCatalogue(catalogue: Catalogue, fetchSource: FetchSource): Promise<CheckResult> {
   const failures = [...catalogue.problems]
   const sources = new Map<string, string | undefined>()
+  /** Reads each file once; one that cannot be read is a failure of its own. */
   const load = async (path: string): Promise<string | undefined> => {
-    if (!sources.has(path)) sources.set(path, await fetchSource(path))
+    if (!sources.has(path)) {
+      const file = await fetchSource(path)
+      if ('problem' in file) failures.push(`could not read ${path} from ${SOURCE_REPOSITORY}: ${file.problem}`)
+      sources.set(path, 'text' in file ? file.text : undefined)
+    }
     return sources.get(path)
   }
 
   const routes = catalogue.routes.filter(entry => entry.checked)
   const skippedRoutes = catalogue.routes.filter(entry => !entry.checked)
+  let checkedRoutes = 0
   const router = await load(WEB_ROUTER)
-  if (router === undefined) {
-    failures.push(`could not read ${WEB_ROUTER} from ${SOURCE_REPOSITORY}`)
-  } else {
+  if (router !== undefined) {
     const files = [WEB_ROUTER, ...featureRouters(router)]
     const declared: DeclaredPath[] = []
+    let allRead = true
     for (const file of files) {
       const source = await load(file)
-      if (source === undefined) failures.push(`could not read ${file} from ${SOURCE_REPOSITORY}`)
+      if (source === undefined) allRead = false
       else declared.push(...declaredPaths(source))
     }
     for (const entry of routes) {
-      if (!routeDeclared(entry, declared)) {
+      const found = routeDeclared(entry, declared)
+      if (found || allRead) checkedRoutes += 1
+      if (!found && allRead) {
         failures.push(
           `missing route ${entry.method} ${entry.path} (docs/private-api.md line ${entry.line}); searched ${WEB_ROUTER} and the ${files.length - 1} feature routers it imports`
         )
@@ -220,38 +235,79 @@ export async function checkCatalogue(catalogue: Catalogue, fetchSource: FetchSou
     }
   }
 
+  let checkedMessages = 0
   for (const message of catalogue.messages) {
     const source = await load(message.file)
-    if (source === undefined) {
-      if (!failures.includes(`could not read ${message.file} from ${SOURCE_REPOSITORY}`)) {
-        failures.push(`could not read ${message.file} from ${SOURCE_REPOSITORY}`)
-      }
-    } else if (!source.includes(`'${message.name}'`) && !source.includes(`"${message.name}"`)) {
+    if (source === undefined) continue
+    checkedMessages += 1
+    if (!source.includes(`'${message.name}'`) && !source.includes(`"${message.name}"`)) {
       failures.push(
         `missing socket message ${message.name} (docs/private-api.md line ${message.line}); searched ${message.file}`
       )
     }
   }
 
-  return { failures, checkedRoutes: routes.length, checkedMessages: catalogue.messages.length, skippedRoutes }
+  return {
+    failures,
+    checkedRoutes,
+    checkedMessages,
+    listedRoutes: routes.length,
+    listedMessages: catalogue.messages.length,
+    skippedRoutes,
+  }
 }
 
 export function renderResult(result: CheckResult): string {
   const skipped = result.skippedRoutes.map(entry => `${entry.method} ${entry.path}`).join(', ')
+  const complete = result.checkedRoutes === result.listedRoutes && result.checkedMessages === result.listedMessages
+  const count = (checked: number, listed: number): string => (complete ? `${listed}` : `${checked} of ${listed}`)
   const summary =
-    `Checked ${result.checkedRoutes} routes and ${result.checkedMessages} socket messages against ${SOURCE_REPOSITORY}; ` +
+    `Checked ${count(result.checkedRoutes, result.listedRoutes)} routes and ${count(result.checkedMessages, result.listedMessages)} socket messages against ${SOURCE_REPOSITORY}; ` +
     `${result.skippedRoutes.length} routes marked † are not in its public source and were skipped` +
     (skipped === '' ? '.' : `: ${skipped}.`)
   return [...result.failures, summary].join('\n') + '\n'
 }
 
-/** Fetches a file of `overleaf/overleaf` at its default branch; undefined when it cannot. */
-export async function fetchFromGitHub(path: string): Promise<string | undefined> {
-  try {
-    const response = await fetch(`https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/HEAD/${path}`)
-    return response.ok ? await response.text() : undefined
-  } catch {
-    return undefined
+/** Waits between attempts at one file. A runner's network trouble can last a while, and a weekly job can wait. */
+const RETRY_DELAYS_MS = [5_000, 15_000, 30_000]
+const FETCH_TIMEOUT_MS = 30_000
+
+export interface FetchOptions {
+  fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>
+  sleep?: (ms: number) => Promise<void>
+}
+
+function networkProblem(error: unknown): string {
+  if (!(error instanceof Error)) return 'network error'
+  if (error.name === 'TimeoutError') return `no answer in ${FETCH_TIMEOUT_MS / 1000} s`
+  const { cause } = error
+  return cause instanceof Error && 'code' in cause && typeof cause.code === 'string'
+    ? `network error (${cause.code})`
+    : 'network error'
+}
+
+/**
+ * Fetches a file of `overleaf/overleaf` at its default branch. A network error, HTTP 429, or HTTP
+ * 5xx is tried again; any other status, such as the 404 of a moved file, is an answer.
+ */
+export async function fetchFromGitHub(path: string, options: FetchOptions = {}): Promise<SourceFile> {
+  const request = options.fetch ?? fetch
+  const sleep = options.sleep ?? (async ms => await new Promise<void>(resolve => setTimeout(resolve, ms)))
+  for (let attempt = 1; ; attempt += 1) {
+    let problem: string
+    try {
+      const response = await request(`https://raw.githubusercontent.com/${SOURCE_REPOSITORY}/HEAD/${path}`, {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      })
+      if (response.ok) return { text: await response.text() }
+      problem = `HTTP ${response.status}`
+      if (response.status !== 429 && response.status < 500) return { problem }
+    } catch (error) {
+      problem = networkProblem(error)
+    }
+    const delay = RETRY_DELAYS_MS[attempt - 1]
+    if (delay === undefined) return { problem: `${problem} after ${attempt} attempts` }
+    await sleep(delay)
   }
 }
 
@@ -269,7 +325,7 @@ export async function runCheck(
 
 async function main(): Promise<void> {
   const markdown = await readFile(fileURLToPath(new URL('../docs/private-api.md', import.meta.url)), 'utf8')
-  const { exitCode, stdout, stderr } = await runCheck(markdown, fetchFromGitHub)
+  const { exitCode, stdout, stderr } = await runCheck(markdown, path => fetchFromGitHub(path))
   process.stdout.write(stdout)
   process.stderr.write(stderr)
   process.exitCode = exitCode
